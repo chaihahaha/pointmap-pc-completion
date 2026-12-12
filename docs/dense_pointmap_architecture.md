@@ -191,9 +191,11 @@ sequenceDiagram
 
 > 这组数字是**修复前**的 Completion3D val、5M/30ep legacy 结果，**不是** ShapeNet-55/PCN SOTA 对比。CD 是 Euclidean CD-L1（论文 ShapeNet-55 用 squared CD-L2）；旧 loss 是 Manhattan；best epoch 在同一批 800 val 上选。当前代码已修，需要重训。新结果请用 `train_unified.py --val_ratio 0.5` + `scripts/eval_checkpoint.py --split test --batch_size 12`。
 
-| 方法 | CD-L1 (×1000) ↓ | DCD ↓ | F1 ↑ | best epoch |
-|------|-------------|-------|------|-----------|
-| PointSea (深度图) | 27.42 | 0.727 | 0.209 | 11 |
-| **Dense PointMap** | **18.74** | **0.677** | **0.318** | 26 |
+| 方法 | CD-L1 (×1000) ↓ | CD-L2 (×1000) | DCD ↓ | F1 ↑ | best epoch |
+|------|-------------|-------------|-------|------|-----------|
+| PointSea (深度图) | 27.42 | 4.11 | 0.727 | 0.209 | 11 |
+| **Dense PointMap** | **18.74** | **1.72** | **0.677** | **0.318** | 26 |
+
+CPU batch-12 复核精确复现了 27.4191/18.7350，并测得实际 CD-L2 4.11/1.72；论文 PointSea（ShapeNet-55）是 CD-L2 0.75，raw 5.5x/2.3x，按尺度归一化约 16.7x/7.0x。**dense 比同规模 depth baseline 好，但没有打败论文 PointSea。**
 
 在这个小模型/短 schedule 的设定下，Dense PointMap 最后 5 epoch 的 CD-L1 均值 19.09，PointSea 30.35，相对优势不是单纯 best-epoch 挑选；但它不能支持“超过 SOTA PointSea”。

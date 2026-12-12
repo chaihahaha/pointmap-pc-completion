@@ -29,10 +29,17 @@ sparsity of voxels.
 
 ### Legacy result (Completion3D val, 800 shapes, small 5.05M model, 30 epochs)
 
-| Method | CD-L1 (Euclidean, ×1000) ↓ | DCD ↓ | F1 ↑ | best epoch |
-| --- | --- | --- | --- | --- |
-| PointSea (depth map) | 27.42 | 0.727 | 0.209 | 11 |
-| **Dense PointMap** | **18.74** | **0.677** | **0.318** | 26 |
+| Method | CD-L1 (Euclidean, ×1000) ↓ | CD-L2 (squared, ×1000) | DCD ↓ | F1 ↑ | best epoch |
+| --- | --- | --- | --- | --- | --- |
+| PointSea (depth map) | 27.42 | 4.11 | 0.727 | 0.209 | 11 |
+| **Dense PointMap** | **18.74** | **1.72** | **0.677** | **0.318** | 26 |
+
+A CPU batch-12 re-evaluation of these exact legacy checkpoints reproduces the
+table (27.4191 / 18.7350) and gives the actual squared CD: **PointSea 4.11,
+Dense 1.72**. The paper's PointSea reference is **CD-L2 0.75**; raw ratios are
+**5.5x / 2.3x**, and after scaling Completion3D (~0.57 max-norm) to ShapeNet-55's
+unit sphere they are about **16.7x / 7.0x**. So Dense PointMap is better than the
+same-size depth baseline, but **not better than the paper's PointSea**.
 
 Under this **small-model / short-schedule / Completion3D-val** setting, Dense
 PointMap is consistently better in the last epochs (last-5 CD-L1: 19.09 vs
@@ -55,8 +62,8 @@ SOTA claim**, for four reasons:
    conventions, DCD and F1 on the held-out half.
 
 The paper's PointSea reference (ShapeNet-55) is **CD-L2 0.75, DCD 0.532,
-F1 0.485**; the legacy table's DCD/F1 are worse than that, and the CD-L1/CD-L2
-convention and dataset differ. See
+F1 0.485**; the legacy table's CD-L2 (4.11/1.72) and DCD/F1 are worse than that,
+and the dataset/scale differ. See
 [`reports/repro_audit.md`](reports/repro_audit.md) for the full audit.
 
 > **Reproducibility note.** The legacy 27.42/18.74 numbers were produced with the
@@ -65,6 +72,9 @@ convention and dataset differ. See
 > The current code fixes both (`chamfer_sqrt` is now Euclidean; the scaled
 > ResNet loads ImageNet weights). The old checkpoints and the new code are
 > therefore not the same training protocol; retrain before comparing.
+> The CPU batch-12 check above confirms the legacy table is reproducible
+> (27.4191/18.7350) and that its actual CD-L2 is 4.11/1.72 — still worse than
+> the paper's 0.75.
 
 ### Reproduce (current, fair protocol)
 
