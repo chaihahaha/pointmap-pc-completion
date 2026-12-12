@@ -93,27 +93,24 @@ class DensePCViews_PointMap:
         pointmap = torch.zeros(bv, 3, H * W, device=points.device)
         mask = torch.zeros(bv, 1, H * W, device=points.device)
 
+        # Deterministic first-hit selection.  Original points have ranks
+        # 0..N-1 and expansion points N..N+M-1, so an original point always
+        # wins; within each group the lowest index wins.  `amin` is a
+        # commutative reduction and is deterministic on both CPU and CUDA.
+        rank = torch.arange(N + M, device=points.device, dtype=torch.float32)
         for i in range(bv):
-            # --- original points first (mask = 1) ---
-            o_valid = valid[i, :N]
-            o_idx = flat_idx[i, :N][o_valid]
-            o_coord = torch.stack(
-                [x_norm[i, :N][o_valid], y_norm[i, :N][o_valid],
-                 z_norm[i, :N][o_valid]], dim=0)  # [3, k]
-            pointmap[i, :, o_idx] = o_coord
-            mask[i, 0, o_idx] = 1.0
-
-            # --- expansion points fill only empty pixels (mask stays 0) ---
-            e_valid = valid[i, N:]
-            e_idx = flat_idx[i, N:][e_valid]
-            e_coord = torch.stack(
-                [x_norm[i, N:][e_valid], y_norm[i, N:][e_valid],
-                 z_norm[i, N:][e_valid]], dim=0)
-            filled = mask[i, 0] > 0          # [H*W]
-            keep = ~filled[e_idx]            # only target empty pixels
-            if keep.any():
-                pointmap[i, :, e_idx[keep]] = e_coord[:, keep]
-                # mask remains 0
+            valid_i = valid[i]
+            flat_i = flat_idx[i].clone()
+            flat_i[~valid_i] = 0
+            rank_i = rank.clone()
+            rank_i[~valid_i] = float('inf')
+            min_rank = torch.full((H * W,), float('inf'), device=points.device)
+            min_rank.scatter_reduce_(0, flat_i, rank_i, reduce='amin')
+            sel = valid_i & (rank_i == min_rank[flat_i])
+            sel_idx = flat_i[sel]  # unique: one selected point per pixel
+            pointmap[i, :, sel_idx] = torch.stack(
+                [x_norm[i][sel], y_norm[i][sel], z_norm[i][sel]], dim=0)
+            mask[i, 0, sel_idx] = is_orig[i][sel]
 
         pointmap = pointmap.view(bv, 3, H, W)
         mask = mask.view(bv, 1, H, W)

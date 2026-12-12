@@ -53,6 +53,12 @@ __C.NETWORK.merge_points = 256
 __C.NETWORK.DILATION = 1
 __C.NETWORK.local_points = 512
 __C.NETWORK.view_distance = 0.7
+# VIEW_CHANNELS is set per run by train_unified.py / scripts/eval_checkpoint.py.
+# Model defaults: small/dilated PointSea=4 (depth+ones), full PointSea=3,
+# pointmap=3, dense/geom pointmap=4 (xyz+mask).
+# Load ImageNet weights into the (width-scaled) image encoder.  The legacy small
+# runs did not actually load them; set False only for reproducing those runs.
+__C.NETWORK.PRETRAINED_IMAGE_ENCODER = True
 
 #
 # Train
@@ -68,6 +74,16 @@ __C.TRAIN.WARMUP_STEPS = 300
 __C.TRAIN.GAMMA = 0.7
 __C.TRAIN.BETAS = (.9, .999)
 __C.TRAIN.WEIGHT_DECAY = 0
+# Fraction of the 800 Completion3D val shapes used for model selection; the rest
+# is the held-out test split.  1.0 = legacy (select and report on the same 800).
+__C.TRAIN.VAL_RATIO = 0.5
+__C.TRAIN.SPLIT_SEED = 0
+# Stochastic projections averaged during validation / final held-out test.
+__C.TRAIN.VAL_REPEATS = 1
+__C.TRAIN.EVAL_REPEATS = 1
+__C.TRAIN.EVAL_SEED = 0
+# Batch size used by train_unified.py --test; the image BN uses batch stats.
+__C.TRAIN.TEST_BATCH_SIZE = 1
 
 #
 # Test

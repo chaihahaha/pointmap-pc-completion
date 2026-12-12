@@ -36,3 +36,7 @@ ply_out/
 .idea/
 .vscode/
 *.swp
+
+# ===== 临时/生成物 =====
+/tmp/
+/results/

@@ -27,47 +27,94 @@ regular H×W grid) *and* a **dense point cloud** at the same time, so the networ
 can exploit both 2D image structure and complete 3D geometry, without the
 sparsity of voxels.
 
-### Results (Completion3D validation, 800 shapes, small 5.05M backbone)
+### Legacy result (Completion3D val, 800 shapes, small 5.05M model, 30 epochs)
 
-| Method | CD (×1000) ↓ | DCD ↓ | F1 ↑ | best epoch |
+| Method | CD-L1 (Euclidean, ×1000) ↓ | DCD ↓ | F1 ↑ | best epoch |
 | --- | --- | --- | --- | --- |
 | PointSea (depth map) | 27.42 | 0.727 | 0.209 | 11 |
 | **Dense PointMap** | **18.74** | **0.677** | **0.318** | 26 |
 
-Dense PointMap reaches **~32% lower Chamfer Distance** and **~52% higher F1**
-than the depth-map PointSea baseline, and trains more stably (PointSea overfits
-after epoch 11, while Dense PointMap keeps improving up to epoch 26).
+Under this **small-model / short-schedule / Completion3D-val** setting, Dense
+PointMap is consistently better in the last epochs (last-5 CD-L1: 19.09 vs
+30.35), so the relative gain is not only a best-epoch artifact. **It is not a
+SOTA claim**, for four reasons:
 
-### Reproduce
+1. This is **Completion3D val (800 shapes, 8 categories)**, not the paper's
+   ShapeNet-55/34 or PCN benchmark.
+2. The baseline is a **5.05M** model trained for **30 epochs**, not the paper's
+   **64.08M** model trained for **400 epochs** with LR decay. The image encoder
+   in the old runs was also trained from scratch (the pretrained base was not
+   loaded).
+3. The table reports **CD-L1 (Euclidean, average of two directions)**. The
+   paper's ShapeNet-55 table reports **CD-L2 (squared, sum of two directions)**;
+   `cd_t >= 2*cd_p^2`, so the two numbers must not be compared directly. Raw
+   Completion3D distances are also on a smaller scale than ShapeNet-55's unit
+   sphere.
+4. Best epoch was selected on the same 800 val shapes that were reported, with a
+   single seed. The new protocol splits them into val/test and reports both CD
+   conventions, DCD and F1 on the held-out half.
 
-Both methods are trained/evaluated with `train_unified.py` on the Completion3D
-split — set `__C.DATASETS.COMPLETION3D.ROOT` in `config_completion3d.py` to your
-data path. All runs use the 5.05M-parameter `small` backbone, batch size 12,
-Adam (lr 1e-4), `merge_points=256`, 30 epochs.
+The paper's PointSea reference (ShapeNet-55) is **CD-L2 0.75, DCD 0.532,
+F1 0.485**; the legacy table's DCD/F1 are worse than that, and the CD-L1/CD-L2
+convention and dataset differ. See
+[`reports/repro_audit.md`](reports/repro_audit.md) for the full audit.
+
+> **Reproducibility note.** The legacy 27.42/18.74 numbers were produced with the
+> old `chamfer_sqrt` implementation, which used PyTorch3D's Manhattan
+> `norm=1` instead of Euclidean CD, and with a from-scratch image encoder.
+> The current code fixes both (`chamfer_sqrt` is now Euclidean; the scaled
+> ResNet loads ImageNet weights). The old checkpoints and the new code are
+> therefore not the same training protocol; retrain before comparing.
+
+### Reproduce (current, fair protocol)
+
+Both methods are trained/evaluated with `train_unified.py` on Completion3D — set
+`__C.DATASETS.COMPLETION3D.ROOT` in `config_completion3d.py` to your data path.
+The training script now:
+
+- uses **Euclidean CD** for the `sqrt=True` loss (matching the paper's Eq. 5);
+- selects the best checkpoint on a **stratified val half** and reports the
+  **held-out test half** once (`--val_ratio 0.5`);
+- reports **CD-L1, CD-L2, DCD, F1** per category and overall;
+- can average several stochastic dense projections (`--val_repeats`,
+  `--eval_repeats`) with a fixed seed;
+- **uses batch statistics in the image BN** (`track_running_stats=False`), so the
+  evaluation batch size must match training (12). The final test loader uses
+  `cfg.TRAIN.BATCH_SIZE`; for `scripts/eval_checkpoint.py`, pass
+  `--batch_size 12`.
 
 ```bash
-# PointSea baseline (single-channel depth self-projection)
+# PointSea baseline (depth self-projection, 4 channels: depth + ones)
 python train_unified.py --method pointsea --model small \
-    --epochs 30 --batch_size 12 --output_dir pointsea_small
+    --epochs 30 --batch_size 12 --val_ratio 0.5 \
+    --output_dir pointsea_small_fair
 
-# Dense PointMap (full 3D-coordinate self-projection)  -> best val CD
+# Dense PointMap (full 3D-coordinate self-projection + mask)
 python train_unified.py --method dense_pointmap --model small \
-    --epochs 30 --batch_size 12 --output_dir densemap_small
+    --epochs 30 --batch_size 12 --val_ratio 0.5 \
+    --val_repeats 1 --eval_repeats 3 \
+    --output_dir densemap_small_fair
 
-# Evaluate a saved checkpoint on the test split
-python train_unified.py --test --method dense_pointmap --model small \
-    --weights densemap_small/checkpoints/<timestamp>/ckpt-best.pth
-
-# Optional: dilated-backbone variant (isolated model class)
-python train_unified.py --method dense_pointmap --model dilated --dilation 2 \
-    --epochs 30 --batch_size 12 --output_dir dil2_dense_pointmap
+# Evaluate one checkpoint on the held-out half at the training batch size.
+# (The image BN uses batch statistics, so batch_size should match training.)
+python scripts/eval_checkpoint.py --method dense_pointmap --model small \
+    --weights densemap_small_fair/checkpoints/<timestamp>/ckpt-best.pth \
+    --split test --val_ratio 0.5 --batch_size 12 --repeats 3 --device cuda
 ```
 
+For the paper protocol, train the **full 64M** model on **ShapeNet-55/34 or
+PCN** for the paper's schedule (400 epochs, lr 0.7 every 40 epochs) and report
+the same CD convention as the paper (squared for ShapeNet-55, Euclidean for
+PCN). A 30-epoch small-model Completion3D result should not be described as
+"SOTA".
+
 Every training run prints a per-category table plus an `Overall` row
-(CD / DCD / F1) on the validation split at the end of each epoch, and saves the
-best validation CD to `checkpoints/<timestamp>/ckpt-best.pth`. See
-[`docs/dense_pointmap_architecture.md`](docs/dense_pointmap_architecture.md) for
-the architecture and design details.
+(CD-L1 / CD-L2 / DCD / F1) on the validation split, saves the best validation
+CD-L1 to `checkpoints/<timestamp>/ckpt-best.pth`, and writes the final held-out
+test metrics to `logs/<timestamp>/final_test.json`. The GPU-accelerated code
+uses the CUDA pointnet2 extension for FPS/grouping; CD/DCD use PyTorch3D kNN and
+work on CPU. `scripts/cpu_pointnet2.py` provides slow CPU fallbacks for
+inspection/checkpoint evaluation.
 
 ## Pretrained Models
 We provide pretrained SVDFormer models on PCN and ShapeNet-55/34 [here](https://drive.google.com/drive/folders/1qO1TAB-C2OOMKrUSoGUGY-nhThbBgQ5i?usp=drive_link).

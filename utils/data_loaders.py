@@ -88,6 +88,37 @@ code_mapping = {
     'watercraft': '04530566',
 }
 
+def stratified_split_indices(file_list, val_ratio=0.5, seed=0):
+    """Deterministically split a list of samples into val/test, stratified by taxonomy.
+
+    Returns (val_indices, test_indices).  Used so that model selection and final
+    reporting are not done on exactly the same 800 Completion3D val shapes.
+    """
+    import random
+    from collections import defaultdict
+
+    if not (0.0 < val_ratio <= 1.0):
+        raise ValueError('val_ratio must be in (0, 1]')
+    by_cat = defaultdict(list)
+    for i, s in enumerate(file_list):
+        by_cat[s['taxonomy_id']].append(i)
+    rng = random.Random(seed)
+    val, test = [], []
+    for cat in sorted(by_cat):
+        idx = list(by_cat[cat])
+        rng.shuffle(idx)
+        if val_ratio >= 1.0:
+            n_val = len(idx)
+        elif len(idx) == 1:
+            n_val = 1
+        else:
+            n_val = int(round(len(idx) * val_ratio))
+            n_val = max(1, min(len(idx) - 1, n_val))
+        val.extend(idx[:n_val])
+        test.extend(idx[n_val:])
+    return sorted(val), sorted(test)
+
+
 def read_ply(file_path):
     if open3d is None:
         raise ImportError('open3d is required to read .ply files')

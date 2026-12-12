@@ -16,21 +16,76 @@ def _half_cd(x, y):
     return knn.dists[..., 0]
 
 
-def _scaled_resnet(scale, output_planes):
+def _copy_scaled_tensor(dst, src):
+    """Copy/slice a pretrained tensor into a (possibly narrower) scaled tensor."""
+    if dst.shape == src.shape:
+        dst.copy_(src)
+        return
+    if dst.dim() == 4 and src.dim() == 4:
+        out = min(dst.shape[0], src.shape[0])
+        inp = min(dst.shape[1], src.shape[1])
+        dst[:out, :inp].copy_(src[:out, :inp])
+        # Extra input channels (e.g. the 4th validity/depth channel): use the
+        # mean of the pretrained RGB filters as a sensible initialization.
+        if dst.shape[1] > src.shape[1]:
+            extra = src[:out].mean(dim=1, keepdim=True)
+            dst[:out, src.shape[1]:].copy_(extra.expand(out, dst.shape[1] - src.shape[1],
+                                                        dst.shape[2], dst.shape[3]))
+        return
+    if dst.dim() == 1 and src.dim() == 1:
+        n = min(dst.numel(), src.numel())
+        dst[:n].copy_(src[:n])
+        return
+    if dst.numel() == src.numel():
+        dst.copy_(src.reshape_as(dst))
+
+
+def _load_scaled_resnet(scaled, base):
+    """Load ImageNet ResNet18 weights into the width-scaled network.
+
+    The scaled net has fewer channels than the original (e.g. 16/32/64/128 vs
+    64/128/256/512).  We copy the leading channels of every conv/BN tensor; the
+    first conv also gets a 4th input channel initialized from the RGB mean.
+    """
+    base_sd = base.state_dict()
+    for key, dst in scaled.state_dict().items():
+        if key.startswith('head.'):
+            continue
+        src = base_sd.get(key)
+        if src is None:
+            continue
+        with torch.no_grad():
+            _copy_scaled_tensor(dst, src)
+    # The new 1x1 head has no counterpart in the classification network.
+    nn.init.kaiming_normal_(scaled.head.weight, mode='fan_in', nonlinearity='relu')
+    if scaled.head.bias is not None:
+        nn.init.zeros_(scaled.head.bias)
+
+
+def _scaled_resnet(scale, output_planes, in_channels=4, pretrained=True):
     """Build a ResNet18-style backbone with channel counts scaled by `scale`,
-    and a final 1x1 conv projecting to `output_planes`."""
-    import torchvision.models.resnet as _r
-    base = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)
+    and a final 1x1 conv projecting to `output_planes`.
+
+    If pretrained=True, the ImageNet ResNet18 weights are loaded layer-by-layer
+    (leading channels), instead of silently training the image branch from
+    scratch.  This matches the paper's use of an ImageNet-pretrained ResNet18.
+    """
+    base = None
+    if pretrained:
+        try:
+            base = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)
+        except Exception as exc:  # offline / missing cache
+            print(f'[warning] cannot load pretrained ResNet18 ({exc}); training from scratch')
+            base = None
     # scale the four stage channel counts
     planes = [int(round(p * scale)) for p in [64, 128, 256, 512]]
     planes = [max(p, 8) for p in planes]
-    inplanes = resnet18(weights=None).conv1.out_channels
     from torchvision.models.resnet import BasicBlock
 
     class _ScaledResNet(nn.Module):
         def __init__(self):
             super().__init__()
-            self.conv1 = nn.Conv2d(4, planes[0], 7, 2, 3, bias=False)
+            self.conv1 = nn.Conv2d(in_channels, planes[0], 7, 2, 3, bias=False)
             self.bn1 = nn.BatchNorm2d(planes[0])
             self.relu = nn.ReLU(inplace=True)
             self.maxpool = nn.MaxPool2d(3, 2, 1)
@@ -67,7 +122,10 @@ def _scaled_resnet(scale, output_planes):
             x = self.head(x)
             return x
 
-    return _ScaledResNet()
+    model = _ScaledResNet()
+    if base is not None:
+        _load_scaled_resnet(model, base)
+    return model
 
 
 class FeatureExtractor(nn.Module):
@@ -87,9 +145,9 @@ class FeatureExtractor(nn.Module):
 
 
 class ResEncoder(nn.Module):
-    def __init__(self, scale=0.5, out_planes=256):
+    def __init__(self, scale=0.5, out_planes=256, in_channels=4, pretrained=True):
         super(ResEncoder, self).__init__()
-        self.net = _scaled_resnet(scale, out_planes)
+        self.net = _scaled_resnet(scale, out_planes, in_channels=in_channels, pretrained=pretrained)
         for m in self.modules():
             if isinstance(m, nn.BatchNorm2d):
                 m.track_running_stats = False
@@ -204,7 +262,10 @@ class SVFNet(nn.Module):
         self.conv_out1 = nn.Conv1d(self.fg_dim() + self.channel * 4, 64, kernel_size=1)
         self.ps = nn.ConvTranspose1d(self.fg_dim(), self.channel, 128, bias=True)
         self.ps_refuse = nn.Conv1d(self.fg_dim() + self.channel, self.channel * 8, kernel_size=1)
-        self.img_feature_extractor = ResEncoder(scale=0.25, out_planes=self.fv)
+        self.img_feature_extractor = ResEncoder(
+            scale=0.25, out_planes=self.fv,
+            in_channels=cfg.NETWORK.get('VIEW_CHANNELS', 4),
+            pretrained=cfg.NETWORK.get('PRETRAINED_IMAGE_ENCODER', True))
         self.posmlp = MLP_CONV(3, [64, self.fp])
 
     def fg_dim(self):

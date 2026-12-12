@@ -40,11 +40,30 @@ class FeatureExtractor(nn.Module):
         return l3_points
 
 class ResEncoder(nn.Module):
-    def __init__(self):
+    def __init__(self, in_channels=3, pretrained=True):
         super(ResEncoder, self).__init__()
-        resnet = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)
+        if pretrained:
+            try:
+                resnet = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)
+            except Exception as exc:  # offline / missing cache
+                print(f'[warning] cannot load pretrained ResNet18 ({exc}); training from scratch')
+                resnet = resnet18(weights=None)
+        else:
+            resnet = resnet18(weights=None)
 
-        self.conv1 = resnet.conv1
+        if in_channels == 3:
+            self.conv1 = resnet.conv1
+        else:
+            # Adapt the pretrained 3-channel stem to N channels: copy RGB and
+            # initialize extra channels from the RGB mean.
+            self.conv1 = nn.Conv2d(in_channels, 64, kernel_size=7, stride=2,
+                                   padding=3, bias=False)
+            with torch.no_grad():
+                self.conv1.weight[:, :3].copy_(resnet.conv1.weight)
+                if in_channels > 3:
+                    extra = resnet.conv1.weight.mean(dim=1, keepdim=True)
+                    self.conv1.weight[:, 3:].copy_(
+                        extra.expand(64, in_channels - 3, 7, 7))
         self.bn1 = resnet.bn1
         self.relu = resnet.relu
         self.maxpool = resnet.maxpool
@@ -206,7 +225,9 @@ class SVFNet(nn.Module):
         self.ps = nn.ConvTranspose1d(512, self.channel, 128, bias=True)
         self.ps_refuse = nn.Conv1d(512+self.channel, self.channel*8, kernel_size=1)
 
-        self.img_feature_extractor = ResEncoder()
+        self.img_feature_extractor = ResEncoder(
+            in_channels=cfg.NETWORK.get('VIEW_CHANNELS', 3),
+            pretrained=cfg.NETWORK.get('PRETRAINED_IMAGE_ENCODER', True))
         self.posmlp = MLP_CONV(3,[64,256])
 
     def forward(self, points, depth):

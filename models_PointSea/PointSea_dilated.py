@@ -16,13 +16,18 @@ def _half_cd(x, y):
     return knn.dists[..., 0]
 
 
-def _scaled_resnet(scale, output_planes, dilation=1):
+def _scaled_resnet(scale, output_planes, dilation=1, in_channels=4, pretrained=True):
     """Build a ResNet18-style backbone with channel counts scaled by `scale`,
     and a final 1x1 conv projecting to `output_planes`.
     `dilation` enlarges the receptive field of the deeper stages (layer3/4)
     without extra downsampling -- useful for sparse pointmap images."""
-    import torchvision.models.resnet as _r
-    base = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)
+    base = None
+    if pretrained:
+        try:
+            base = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)
+        except Exception as exc:
+            print(f'[warning] cannot load pretrained ResNet18 ({exc}); training from scratch')
+            base = None
     # scale the four stage channel counts
     planes = [int(round(p * scale)) for p in [64, 128, 256, 512]]
     planes = [max(p, 8) for p in planes]
@@ -55,7 +60,7 @@ def _scaled_resnet(scale, output_planes, dilation=1):
     class _ScaledResNet(nn.Module):
         def __init__(self):
             super().__init__()
-            self.conv1 = nn.Conv2d(4, planes[0], 7, 2, 3, bias=False)
+            self.conv1 = nn.Conv2d(in_channels, planes[0], 7, 2, 3, bias=False)
             self.bn1 = nn.BatchNorm2d(planes[0])
             self.relu = nn.ReLU(inplace=True)
             self.maxpool = nn.MaxPool2d(3, 2, 1)
@@ -92,7 +97,11 @@ def _scaled_resnet(scale, output_planes, dilation=1):
             x = self.head(x)
             return x
 
-    return _ScaledResNet()
+    model = _ScaledResNet()
+    if base is not None:
+        from models_PointSea.PointSea_small import _load_scaled_resnet
+        _load_scaled_resnet(model, base)
+    return model
 
 
 class FeatureExtractor(nn.Module):
@@ -112,9 +121,10 @@ class FeatureExtractor(nn.Module):
 
 
 class ResEncoder(nn.Module):
-    def __init__(self, scale=0.5, out_planes=256, dilation=1):
+    def __init__(self, scale=0.5, out_planes=256, dilation=1, in_channels=4, pretrained=True):
         super(ResEncoder, self).__init__()
-        self.net = _scaled_resnet(scale, out_planes, dilation)
+        self.net = _scaled_resnet(scale, out_planes, dilation,
+                                  in_channels=in_channels, pretrained=pretrained)
         for m in self.modules():
             if isinstance(m, nn.BatchNorm2d):
                 m.track_running_stats = False
@@ -229,8 +239,11 @@ class SVFNet(nn.Module):
         self.conv_out1 = nn.Conv1d(self.fg_dim() + self.channel * 4, 64, kernel_size=1)
         self.ps = nn.ConvTranspose1d(self.fg_dim(), self.channel, 128, bias=True)
         self.ps_refuse = nn.Conv1d(self.fg_dim() + self.channel, self.channel * 8, kernel_size=1)
-        self.img_feature_extractor = ResEncoder(scale=0.25, out_planes=self.fv,
-                                                dilation=getattr(cfg.NETWORK, 'DILATION', 1))
+        self.img_feature_extractor = ResEncoder(
+            scale=0.25, out_planes=self.fv,
+            dilation=getattr(cfg.NETWORK, 'DILATION', 1),
+            in_channels=cfg.NETWORK.get('VIEW_CHANNELS', 4),
+            pretrained=cfg.NETWORK.get('PRETRAINED_IMAGE_ENCODER', True))
         self.posmlp = MLP_CONV(3, [64, self.fp])
 
     def fg_dim(self):

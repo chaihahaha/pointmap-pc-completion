@@ -1,5 +1,7 @@
 # Dense PointMap 点云补全：网络设计与训练流程
 
+> **2026-12-13 更新**：本文第 6 节的 27.42/18.74 是**修复前 legacy** 的 Completion3D val、5M/30ep 结果，不是 SOTA 对比。训练 loss、预训练初始化、dense 投影确定性、val/test 划分已在代码中修复；当前代码需要重训。完整审计见 [`../reports/repro_audit.md`](../reports/repro_audit.md)，公平协议见 [`../README.md`](../README.md)。
+
 本文档描述 **Dense PointMap** 方法的神经网络设计与训练流程，并与 **PointSea**（深度图自投影）做对照。
 
 ---
@@ -79,7 +81,7 @@ flowchart TB
         L1["CD(coarse, fps(gt,256))"]
         L2["CD(fine1, fps(gt,1024))"]
         L3["CD(fine2, gt)"]
-        TOT["loss = L1 + L2 + L3<br/>(三层对称 L1 Chamfer, pytorch3d)"]
+        TOT["loss = L1 + L2 + L3<br/>(三层 CD; sqrt=True=Euclidean, sqrt=False=squared L2)"]
         L1 --> TOT
         L2 --> TOT
         L3 --> TOT
@@ -102,7 +104,7 @@ flowchart LR
     D -->|"PCA 切平面 (geom_pointmap)"| E2["kNN 局部 PCA → 切平面 (t1,t2)+法向 n<br/>确定性同心环采样"]
     E1 --> F["原始点 + 扩充点"]
     E2 --> F
-    F --> G["投影到 H×W<br/>z-buffer 取每像素一个点<br/>(原始点优先)"]
+    F --> G["投影到 H×W<br/>确定性 first-hit 取每像素一个点<br/>(原始点优先，重复像素不再随机写入)"]
     G --> H["pointmap [B·3, 3, H, W]"]
     G --> I["mask [B·3, 1, H, W]"]
     H --> J["concat → [B·3, 4, H, W]"]
@@ -180,16 +182,18 @@ sequenceDiagram
 - 模型：缩放版（5.0M 参数，全模型 64.1M 的 ~1/12）
 - batch size 12，lr 1e-4 (Adam)，warmup 300 步
 - `merge_points=256`（attention 序列减半以提速）
-- 损失：`get_loss`（原版 Completion3D 协议，三层对称 L1 CD）
+- 损失：`get_loss(..., sqrt=True)`，三层 **Euclidean CD**（两个方向求和）；旧 run 实际误用了 Manhattan，已在 `utils/loss_utils.py` 修复
 - 30 epoch，~10–12h/方法（GTX 1070）
 
 ---
 
-## 6. 评测结果（val 800 样本，best checkpoint）
+## 6. 评测结果（legacy：val 800 样本，best checkpoint，5M/30ep）
 
-| 方法 | CD(×1000) ↓ | DCD ↓ | F1 ↑ | best epoch |
+> 这组数字是**修复前**的 Completion3D val、5M/30ep legacy 结果，**不是** ShapeNet-55/PCN SOTA 对比。CD 是 Euclidean CD-L1（论文 ShapeNet-55 用 squared CD-L2）；旧 loss 是 Manhattan；best epoch 在同一批 800 val 上选。当前代码已修，需要重训。新结果请用 `train_unified.py --val_ratio 0.5` + `scripts/eval_checkpoint.py --split test --batch_size 12`。
+
+| 方法 | CD-L1 (×1000) ↓ | DCD ↓ | F1 ↑ | best epoch |
 |------|-------------|-------|------|-----------|
 | PointSea (深度图) | 27.42 | 0.727 | 0.209 | 11 |
 | **Dense PointMap** | **18.74** | **0.677** | **0.318** | 26 |
 
-Dense PointMap 的 CD 低约 32%、F1 高约 52%，且泛化更稳定（PointSea 第 11 epoch 后过拟合）。
+在这个小模型/短 schedule 的设定下，Dense PointMap 最后 5 epoch 的 CD-L1 均值 19.09，PointSea 30.35，相对优势不是单纯 best-epoch 挑选；但它不能支持“超过 SOTA PointSea”。

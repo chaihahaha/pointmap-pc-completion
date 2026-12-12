@@ -1,36 +1,49 @@
 import torch
 import torch.nn
-from pytorch3d.loss import chamfer_distance as pyt3d_cd
 from pytorch3d.ops import knn_points
 from models.model_utils import fps_subsample
 from metrics.CD.fscore import fscore
 
 
+def _squared_dists(p1, p2):
+    """Per-point squared L2 nearest-neighbour distances, shape [B, N]."""
+    return knn_points(p1, p2, K=1, return_sorted=False).dists[..., 0]
+
+
 def chamfer(p1, p2):
-    """L2 Chamfer distance"""
-    loss, _ = pyt3d_cd(p1, p2, norm=2, single_directional=False)
-    return loss
+    """Squared-L2 Chamfer distance: sum of the two directional means.
+
+    This is the paper's ``ell^2`` CD convention (used for ShapeNet-55/34).
+    """
+    d1 = _squared_dists(p1, p2)
+    d2 = _squared_dists(p2, p1)
+    return d1.mean() + d2.mean()
 
 
 def chamfer_sqrt(p1, p2):
-    """L1 Chamfer distance (sqrt of squared)"""
-    loss, _ = pyt3d_cd(p1, p2, norm=1, single_directional=False)
-    return loss
+    """Euclidean Chamfer distance: sum of the two directional means.
+
+    NOTE: ``pytorch3d.loss.chamfer_distance(norm=1)`` computes the *Manhattan*
+    distance, not sqrt(squared L2).  This function is the Euclidean CD used by
+    the PCN/Completion3D protocol and by the paper's Eq. 5.
+    """
+    d1 = _squared_dists(p1, p2)
+    d2 = _squared_dists(p2, p1)
+    return torch.sqrt(d1).mean() + torch.sqrt(d2).mean()
 
 
 def chamfer_single_side(pcd1, pcd2):
-    """One-sided L2: pcd1 -> pcd2"""
-    loss, _ = pyt3d_cd(pcd1, pcd2, norm=2, single_directional=True)
-    return loss
+    """One-sided squared-L2: pcd1 -> pcd2."""
+    return _squared_dists(pcd1, pcd2).mean()
 
 
 def chamfer_single_side_sqrt(pcd1, pcd2):
-    """One-sided L1: pcd1 -> pcd2"""
-    loss, _ = pyt3d_cd(pcd1, pcd2, norm=1, single_directional=True)
-    return loss
+    """One-sided Euclidean: pcd1 -> pcd2."""
+    return torch.sqrt(_squared_dists(pcd1, pcd2)).mean()
 
 
 def get_loss(pcds_pred, gt, sqrt=True, alpha1=1, alpha2=1):
+    """Three-level CD loss. sqrt=True: Euclidean; sqrt=False: squared L2."""
     if sqrt:
         CD = chamfer_sqrt
         PM = chamfer_single_side_sqrt
