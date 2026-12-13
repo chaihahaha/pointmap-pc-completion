@@ -461,6 +461,8 @@ if __name__ == '__main__':
                         help='batch size for --test; the image BN uses batch stats, so '
                              'use the training batch size for a like-for-like comparison')
     parser.add_argument('--test', action='store_true')
+    parser.add_argument('--seed', type=int, default=1,
+                        help='training seed (split seed is --split_seed, default 0)')
     parser.add_argument('--weights', type=str, default=None)
     parser.add_argument('--output_dir', type=str, default=None)
     args = parser.parse_args()
@@ -504,7 +506,7 @@ if __name__ == '__main__':
     os.environ["CUDA_VISIBLE_DEVICES"] = cfg.CONST.DEVICE
 
     import numpy as np
-    seed = 1
+    seed = args.seed
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
