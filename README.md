@@ -149,6 +149,28 @@ uses the CUDA pointnet2 extension for FPS/grouping; CD/DCD use PyTorch3D kNN and
 work on CPU. `scripts/cpu_pointnet2.py` provides slow CPU fallbacks for
 inspection/checkpoint evaluation.
 
+### ShapeNet55 data note
+
+For the ShapeNet-55 benchmark use the **canonical PoinTr `shapenet_pc`**
+(52,470 `.npy` complete clouds + `train.txt`/`test.txt`).  The canonical zip is
+downloaded in `datasets/ShapeNet55/ShapeNet55.zip` (8.37 GB) and extracted to
+`datasets/ShapeNet55/shapenet_pc`.
+
+- `zixiangAi/Projected-ShapeNet55-34` is the **Projected-ShapeNet55/34** dataset
+  proposed in AdaPoinTr (30 GB, `projected_partial_noise/`); it is a different,
+  projection-based benchmark, not the original ShapeNet55.
+- `jxie/shapenet55` contains the original 52,470 clouds as parquet, but the
+  parquet rows have `labels=-1` and no filenames/train-test split; it is not
+  directly compatible with the canonical `train.txt`/`test.txt` protocol.
+- `train_shapenet55.py` uses the canonical data: 90/10 stratified train/val,
+  official test 10,518, squared CD (`get_loss_PM(..., sqrt=False)`), 8 fixed
+  viewpoints x easy/median/hard crops, 8192-point output.
+
+The current ShapeNet55 run is the **5.05M `small` model, 30 epochs** (same
+budget as the fair Completion3D comparison), not the paper's 64M/400ep model.
+It can test whether the projector advantage holds on the correct benchmark, but
+it cannot be a SOTA claim; the full 64M/400ep run needs a larger GPU.
+
 ## Pretrained Models
 We provide pretrained SVDFormer models on PCN and ShapeNet-55/34 [here](https://drive.google.com/drive/folders/1qO1TAB-C2OOMKrUSoGUGY-nhThbBgQ5i?usp=drive_link).
 

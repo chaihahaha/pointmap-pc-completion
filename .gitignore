@@ -40,3 +40,5 @@ ply_out/
 # ===== 临时/生成物 =====
 /tmp/
 /results/
+/datasets/ShapeNet55/ShapeNet55.zip
+/datasets/ShapeNet55/shapenet_pc/
