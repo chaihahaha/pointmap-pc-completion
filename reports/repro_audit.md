@@ -1,6 +1,6 @@
 # 复现审计：Dense PointMap vs PointSea
 
-> **2026-12-13 更新（已修复代码，旧数字是修复前 legacy）**：训练 loss、scaled ResNet 预训练初始化、full/small 3/4 通道、dense 投影确定性、val/test 划分、CD-L1/CD-L2/DCD/F1 评测、dense 多次投影平均都已在代码中修正。下面的 27.42/18.74 仍指修复前的 legacy 结果；当前代码需要重训，不能直接和旧 checkpoint 比较。**CPU batch-12 复核已复现 legacy 表格（27.4191/18.735），并测得实际 CD-L2 = 4.1087/1.7176；论文 PointSea ShapeNet-55 是 0.75，raw 5.5x/2.3x，按尺度归一化 16.7x/7.0x——两者都不如论文，dense 不是“好 53%”。** 当前容器 GPU 不可用（device cgroup 拒绝 `/dev/nvidiactl` 写权限），重训 runbook 见 §11。
+> **2026-12-13 更新（已修复代码，旧数字是修复前 legacy）**：训练 loss、scaled ResNet 预训练初始化、full/small 3/4 通道、dense 投影确定性、val/test 划分、CD-L1/CD-L2/DCD/F1 评测、dense 多次投影平均都已在代码中修正。下面的 27.42/18.74 仍指修复前的 legacy 结果；当前代码需要重训，不能直接和旧 checkpoint 比较。**CPU batch-12 复核已复现 legacy 表格（27.4191/18.735），并测得实际 CD-L2 = 4.1087/1.7176；论文 PointSea ShapeNet-55 是 0.75，raw 5.5x/2.3x，按尺度归一化 16.7x/7.0x——两者都不如论文，dense 不是“好 53%”。** GPU 已于 2026-12-13 恢复；修复后的 fair 30ep 已跑完：held-out 400 上 Dense 20.29/2.27/0.684/0.305 vs PointSea 22.07/2.55/0.702/0.257，Dense 四项都赢但优势缩小到 CD-L1 8.1% / CD-L2 11.0% / F1 +19%；两者仍远于论文 0.75，不是 SOTA。详见 §14。
 审计对象：`README.md` 的对比表、`logs/pointsea_small.log`、`logs/densemap_small.log`、`train_unified.py`、`utils/loss_utils.py`、`models_PointSea/*`。
 
 ## 0. 结论（TL;DR）
@@ -11,6 +11,7 @@
 4. **“best epoch 11”不矛盾**：训练 loss 一直在降；是验证 CD 在第 11 epoch 后过拟合/震荡。论文训练 400 epochs 且每 40 epoch 衰减 LR；复现只有 30 epochs、LR 没衰减（milestones 从 40 开始）。第 11 epoch 的 27.4192 与第 28 epoch 的 27.4267 只差 0.0075，是噪声级的最小值。
 5. **“只换投影器”不能直接解释全部提升**：Dense PointMap 同时改变了输入密度（约 50% 像素 vs 4–10%）、深度连续性（连续 z vs 8 级量化+高斯平滑）、mask（有效 mask vs 全 1）、x/y 位置通道，以及**随机高斯扩充（训练时相当于数据增强）**。baseline 还是 5.06M 的、从零训练的窄 ResNet，不是论文 64.08M 的预训练 ResNet18 模型。这个设置下出现较大差距是可能的，但不能归因成“projector 本身让方法超过 SOTA”。
 6. **按论文指标看，dense 也没有打败论文 PointSea**：论文 PointSea 的 DCD/F1 是 0.532/0.485；复现的 PointSea 是 0.727/0.209，dense 是 0.677/0.318。dense 相对**小模型 baseline** 在 CD/DCD/F1 上都更好（CPU 复核：CD-L1 18.735 vs 27.419，CD-L2 1.718 vs 4.109），但相对**论文 PointSea**，CD-L2 1.72 vs 0.75（raw 2.3x，尺度归一化 7.0x），DCD/F1 也明显更差。
+7. **修复后的 fair 30ep 结果**：Dense 在 held-out 400 上确实赢了 PointSea（CD-L1 20.29 vs 22.07，CD-L2 2.27 vs 2.55，DCD 0.684 vs 0.702，F1 0.305 vs 0.257），但优势只有 8.1%/11.0%/2.6%/+19%，远小于 legacy 的 31.7%/58%/+52%；说明 legacy 的巨大差距主要来自被削弱的 depth baseline。两者仍远差于论文 PointSea（CD-L2 0.75/DCD 0.532/F1 0.485），不能叫 SOTA。
 
 **总判断：测试 CD 代码正常；这张表可以作为“Completion3D val、5M 小模型、30 epoch”的相对实验，但不能支持“Dense PointMap 打败 SOTA PointSea”。用户怀疑的三点里，第 2 点（结构相同、提升过大）和第 3 点（对比口径/归一化有问题）基本成立，但第 3 点不是测试代码忘了归一化，而是跨数据集/跨 CD 口径/跨尺度比较的问题；第 1 点（best epoch 11）是对训练曲线的误读。CPU 复核还确认：legacy 的 dense 相对提升是真实的（同设置下），但绝对 CD-L2 仍比论文 PointSea 差，不能叫 SOTA。**
 
@@ -265,9 +266,9 @@ Dense 的 val 曲线从 31.4 平滑降到 18.7–19.6，最后 5 epoch 均值 19
 
 ---
 
-## 11. 当前算力阻塞与重训 runbook
+## 11. GPU 状态与重训 runbook
 
-### 11.1 为什么现在不能重训
+### 11.1 2026-12-13 之前的阻塞（已解决）
 
 - `nvidia-smi` 报 `Failed to initialize NVML: Unknown Error`；
 - `strace` 显示 `openat("/dev/nvidiactl", O_RDWR) = -1 EACCES`；
@@ -275,7 +276,7 @@ Dense 的 val 曲线从 31.4 平滑降到 18.7–19.6，最后 5 epoch 均值 19
 - 容器的 device cgroup 没有给当前进程写 `/dev/nvidiactl` 的权限；`sudo` 又被 `no new privileges` 禁止；
 - `torch.cuda.is_available()` 为 False（error 304），因此不能跑 GPU 训练/评测。
 
-这是**容器权限/设备直通问题**，不是代码问题。需要在宿主机/容器启动参数里加 `--gpus all`（或等价 device cgroup 规则），或换一台 GPU 可用的机器；重启/重载驱动也可能恢复。当前会话内无法解决，所以没有伪造任何新训练结果。
+这是**容器权限/设备直通问题**，不是代码问题。2026-12-13 恢复 root/device 权限后，`nvidia-smi` 正常、`torch.cuda.is_available()` 为 True，fair 30ep 已经实际跑完（见 §14）。上面的 `strace` 记录保留作为历史排查依据；现在不需要再按“不可用”处理。
 
 ### 11.2 有 GPU 后的公平重训（Completion3D，先验证相对结论）
 
@@ -343,9 +344,44 @@ Batch-1 复核（同一 legacy PointSea，3 个样本）CD-L1 20.67、CD-L2 2.20
 
 ## 13. 仍需要做的验证
 
-- [ ] GPU 可用后，用修复后的 loss/初始化重跑 pointsea 与 dense_pointmap 的 30ep 小模型，确认相对差距是否仍存在。
+- [x] GPU 恢复后用修复后的 loss/初始化重跑 pointsea 与 dense_pointmap 的 30ep 小模型（已完成；见 §14）。
 - [x] 用 `scripts/eval_checkpoint.py --batch_size 12` 复核 legacy 表格（已完成：27.4191/18.7350，实际 CD-L2 4.11/1.72）。
+- [x] fair 30ep 的 held-out 400 test（已完成：Dense 20.29 vs PointSea 22.07，见 §14）。
 - [ ] 用 `--split test` 在修复后重训的 held-out test 上各报一次；不要用 val 的 best。
 - [ ] full 64M + 400 epoch + ShapeNet-55/PCN；3 seeds。
 - [ ] 投影器消融（depth+mask、continuous depth+mask、dense 无随机扩充、depth+jitter）。
 - [ ] 把 legacy 表格替换成新结果；在新结果出来前，README 的 “Legacy result” 不要被引用成 SOTA。
+
+---
+
+## 14. 修复后的 fair 30ep GPU 结果（2026-12-14）
+
+完整报告：[`fair_30ep_results.md`](fair_30ep_results.md)；曲线：`imgs/fair_30ep_curves.png`；日志：`logs/fair_train.log`。
+
+### 14.1 协议
+
+- 5.05M `small`，30 epoch，batch 12，seed 1；**Euclidean loss**；ImageNet 预训练 scaled ResNet18；4 通道输入。
+- 800 val 按类别分层切 **400 val / 400 held-out test**（`--val_ratio 0.5 --split_seed 0`）；best 只在 val 上选。
+- PointSea：depth+ones；Dense：xyz+mask，确定性 first-hit，final test 3 次随机投影平均。
+- 官方 Completion3D test 本地没有 GT；这里的“test”是 held-out 400 val，不是官方 server test。
+
+### 14.2 结果（held-out 400）
+
+| 方法 | best val CD-L1 | best epoch | held-out CD-L1 | CD-L2 | DCD | F1 |
+|---|---:|---:|---:|---:|---:|---:|
+| PointSea (depth) | 21.1519 | 12 | 22.0715 | 2.5545 | 0.7019 | 0.2566 |
+| **Dense PointMap** | **19.5785** | 25 | **20.2856** | **2.2746** | **0.6836** | **0.3052** |
+
+Dense 在 held-out 上四项都更好：
+
+- CD-L1：20.2856 vs 22.0715 → **8.1% lower**
+- CD-L2：2.2746 vs 2.5545 → **11.0% lower**
+- DCD：0.6836 vs 0.7019 → **2.6% lower**
+- F1：0.3052 vs 0.2566 → **19.0% higher**
+
+### 14.3 怎么解读
+
+- **Dense 确实赢了同规模 PointSea**，而且不是 best-epoch 偶然：Dense 的 val 曲线在 epoch 20 后稳定在 ~20；PointSea 在 ep12 峰值 21.15 后震荡到 42，最后 ep30 23.24。
+- **但优势比 legacy 小很多**：legacy 的 CD-L1 差 31.7%、F1 差 52%；fair 只有 8.1%/19%。修复 loss/预训练初始化后，depth baseline 从 legacy 27.42 提升到 fair 22.07，Dense 从 18.74 变成 20.29（不同 split/口径，不能逐位比），大部分 legacy 差距是 baseline 被削弱造成的。
+- **仍然不是 SOTA**：论文 PointSea ShapeNet-55 是 CD-L2 0.75 / DCD 0.532 / F1 0.485；fair Dense 2.27/0.684/0.305，按尺度 0.328 粗归一化约 6.9，仍约为论文 9 倍；PointSea 约 7.8，约 10 倍。5M/30ep/Completion3D 的结果不能补 SOTA 的洞。
+- **下一步**：seeds 2/3 的 mean±std；full 64M + 400 epoch + ShapeNet-55/PCN；投影器消融；官方 test/server。

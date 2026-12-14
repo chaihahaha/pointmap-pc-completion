@@ -76,6 +76,29 @@ and the dataset/scale differ. See
 > (27.4191/18.7350) and that its actual CD-L2 is 4.11/1.72 — still worse than
 > the paper's 0.75.
 
+### Fair 30-epoch result (fixed protocol, held-out test)
+
+After the loss/pretrained-init fixes, both methods were retrained for 30 epochs
+on the **same** 400/400 stratified val/test split. Best checkpoint was selected
+on val CD-L1; the held-out 400 were evaluated once. PointSea uses 4-channel
+depth+ones; Dense uses xyz+mask and averages 3 stochastic projections at test.
+
+| Method | best val CD-L1 | best epoch | held-out CD-L1 | CD-L2 | DCD | F1 |
+|---|---:|---:|---:|---:|---:|---:|
+| PointSea (depth) | 21.15 | 12 | 22.07 | 2.55 | 0.702 | 0.257 |
+| **Dense PointMap** | **19.58** | 25 | **20.29** | **2.27** | **0.684** | **0.305** |
+
+Dense wins all four held-out metrics, but the margin is much smaller than the
+legacy table: **8.1% lower CD-L1, 11.0% lower CD-L2, 2.6% lower DCD, 19.0%
+higher F1**. The old 32%/52% gap was inflated by the Manhattan loss and the
+from-scratch image encoder, which hurt the depth baseline more than Dense.
+PointSea still peaks at epoch 12 and then oscillates (val CD-L1 up to 42),
+while Dense is stable near 20; the relative gain is real, but **both are far
+from the paper's PointSea (CD-L2 0.75, DCD 0.532, F1 0.485)**. This is still a
+5M/30-epoch/Completion3D comparison, not SOTA. Full details:
+[`reports/fair_30ep_results.md`](reports/fair_30ep_results.md),
+[`imgs/fair_30ep_curves.png`](imgs/fair_30ep_curves.png).
+
 ### Reproduce (current, fair protocol)
 
 Both methods are trained/evaluated with `train_unified.py` on Completion3D — set

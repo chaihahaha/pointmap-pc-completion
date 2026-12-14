@@ -198,4 +198,13 @@ sequenceDiagram
 
 CPU batch-12 复核精确复现了 27.4191/18.7350，并测得实际 CD-L2 4.11/1.72；论文 PointSea（ShapeNet-55）是 CD-L2 0.75，raw 5.5x/2.3x，按尺度归一化约 16.7x/7.0x。**dense 比同规模 depth baseline 好，但没有打败论文 PointSea。**
 
+**修复后的 fair 30ep**（Euclidean loss + ImageNet 初始化，400 val / 400 held-out test）：
+
+| 方法 | best val CD-L1 | held-out CD-L1 | CD-L2 | DCD | F1 |
+|---|---:|---:|---:|---:|---:|
+| PointSea | 21.15 (ep12) | 22.07 | 2.55 | 0.702 | 0.257 |
+| **Dense PointMap** | **19.58 (ep25)** | **20.29** | **2.27** | **0.684** | **0.305** |
+
+Dense 四项都赢，但优势只有 CD-L1 **8.1%** / CD-L2 **11.0%** / DCD **2.6%** / F1 **+19%**，远小于 legacy 的 32%/52%；修复 loss/初始化后 depth baseline 提升更多，legacy 的巨大差距主要是 baseline 被削弱造成的。两者仍远差于论文 PointSea（CD-L2 0.75），不是 SOTA。详见 [`../reports/fair_30ep_results.md`](../reports/fair_30ep_results.md)。
+
 在这个小模型/短 schedule 的设定下，Dense PointMap 最后 5 epoch 的 CD-L1 均值 19.09，PointSea 30.35，相对优势不是单纯 best-epoch 挑选；但它不能支持“超过 SOTA PointSea”。
