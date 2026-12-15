@@ -39,6 +39,7 @@ from utils.helpers import seprate_point_cloud
 from utils.loss_utils import get_loss_PM, calc_cd, calc_dcd
 from models.model_utils import fps_subsample
 from models_PointSea.PointSea_small import Model as SmallModel
+from models_PointSea.PointSea_dilated import Model as DilatedModel
 from models_PointSea.mv_utils_zs import PCViews_Real
 from models_PointSea.mv_utils_densepointmap import DensePCViews_PointMap
 
@@ -52,7 +53,9 @@ CHOICES = [torch.Tensor([1, 1, 1]), torch.Tensor([1, 1, -1]),
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument('--method', default='pointsea', choices=['pointsea', 'dense_pointmap'])
-    ap.add_argument('--model', default='small', choices=['small'])
+    ap.add_argument('--model', default='small', choices=['small', 'dilated'])
+    ap.add_argument('--dilation', type=int, default=1,
+                    help='dilation for --model dilated (2/4 = the prior dil2/dil4 experiments)')
     ap.add_argument('--data_root', default='/home/ordhktvu3862/SVDFormer_PointSea/datasets/ShapeNet55/shapenet_pc')
     ap.add_argument('--epochs', type=int, default=30)
     ap.add_argument('--batch_size', type=int, default=12)
@@ -171,6 +174,7 @@ def main():
     cfg.NETWORK.merge_points = args.merge_points
     cfg.NETWORK.local_points = args.local_points
     cfg.NETWORK.view_distance = args.view_distance
+    cfg.NETWORK.DILATION = args.dilation
     cfg.NETWORK.VIEW_CHANNELS = 4
     cfg.NETWORK.PRETRAINED_IMAGE_ENCODER = not args.no_pretrained
     cfg.TRAIN.BATCH_SIZE = args.batch_size
@@ -224,9 +228,14 @@ def main():
                  args.data_root, args.step1, args.step2, args.merge_points,
                  args.local_points, cfg.NETWORK.VIEW_CHANNELS)
 
-    model = SmallModel(cfg).cuda()
+    if args.model == 'dilated':
+        model = DilatedModel(cfg).cuda()
+    else:
+        model = SmallModel(cfg).cuda()
     render = build_render(cfg, args.method)
-    logging.info('params %.2fM, method=%s', sum(p.numel() for p in model.parameters()) / 1e6, args.method)
+    logging.info('params %.2fM, method=%s, model=%s, dilation=%d',
+                 sum(p.numel() for p in model.parameters()) / 1e6, args.method,
+                 args.model, args.dilation)
 
     optimizer = torch.optim.Adam(filter(lambda p: p.requires_grad, model.parameters()),
                                  lr=cfg.TRAIN.LEARNING_RATE,
@@ -316,7 +325,8 @@ def main():
     out = {'method': args.method, 'model': args.model, 'epochs': args.epochs,
            'best_epoch': best_epoch, 'best_val_cd_l2': best_cd_l2,
            'test': test_results,
-           'config': {'step1': args.step1, 'step2': args.step2,
+           'config': {'model': args.model, 'dilation': args.dilation,
+                      'step1': args.step1, 'step2': args.step2,
                       'merge_points': args.merge_points, 'local_points': args.local_points,
                       'batch_size': args.batch_size, 'val_ratio': args.val_ratio,
                       'seed': args.seed, 'split_seed': args.split_seed,
