@@ -166,10 +166,25 @@ downloaded in `datasets/ShapeNet55/ShapeNet55.zip` (8.37 GB) and extracted to
   official test 10,518, squared CD (`get_loss_PM(..., sqrt=False)`), 8 fixed
   viewpoints x easy/median/hard crops, 8192-point output.
 
-The current ShapeNet55 run is the **5.05M `small` model, 30 epochs** (same
-budget as the fair Completion3D comparison), not the paper's 64M/400ep model.
-It can test whether the projector advantage holds on the correct benchmark, but
-it cannot be a SOTA claim; the full 64M/400ep run needs a larger GPU.
+### ShapeNet55 30-epoch small result (canonical, completed)
+
+The **5.05M `small`** models were trained for 30 epochs on the canonical
+ShapeNet55 data, with squared-CD loss, 37,755 train / 4,197 val, and the official
+10,518-shape test (8 viewpoints x easy/median/hard). Best epoch was 29 for both.
+
+| Method | CD-S | CD-M | CD-H | CD-Avg | DCD avg | F1 avg | best val CD-L2 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| PointSea small | 1.455 | 1.839 | 2.852 | 2.049 | 0.682 | 0.222 | 1.024 (ep29) |
+| **Dense PointMap small** | **1.424** | **1.816** | **2.849** | **2.030** | 0.683 | **0.224** | **0.997 (ep29)** |
+| Paper PointSea (64M/400ep) | 0.43 | 0.64 | 1.19 | 0.75 | 0.532 | 0.485 | — |
+
+Dense is marginally better on easy/median CD and F1, but the overall gap is
+**~1%**, DCD is tied, and Dense is **worse on hard-mode DCD/F1**; with one seed
+this is not a convincing win. Both models are 2.4–3.4x worse than the paper's
+PointSea and far from SOTA. The large legacy gap does not survive the correct
+benchmark: the projector-only gain is small and not robust. Full report:
+[`reports/shapenet55_30ep_results.md`](reports/shapenet55_30ep_results.md),
+[`imgs/shapenet55_30ep_val.png`](imgs/shapenet55_30ep_val.png).
 
 ## Pretrained Models
 We provide pretrained SVDFormer models on PCN and ShapeNet-55/34 [here](https://drive.google.com/drive/folders/1qO1TAB-C2OOMKrUSoGUGY-nhThbBgQ5i?usp=drive_link).

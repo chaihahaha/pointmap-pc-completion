@@ -1,6 +1,6 @@
 # 复现审计：Dense PointMap vs PointSea
 
-> **2026-12-13 更新（已修复代码，旧数字是修复前 legacy）**：训练 loss、scaled ResNet 预训练初始化、full/small 3/4 通道、dense 投影确定性、val/test 划分、CD-L1/CD-L2/DCD/F1 评测、dense 多次投影平均都已在代码中修正。下面的 27.42/18.74 仍指修复前的 legacy 结果；当前代码需要重训，不能直接和旧 checkpoint 比较。**CPU batch-12 复核已复现 legacy 表格（27.4191/18.735），并测得实际 CD-L2 = 4.1087/1.7176；论文 PointSea ShapeNet-55 是 0.75，raw 5.5x/2.3x，按尺度归一化 16.7x/7.0x——两者都不如论文，dense 不是“好 53%”。** GPU 已于 2026-12-13 恢复；修复后的 fair 30ep 已跑完：held-out 400 上 Dense 20.29/2.27/0.684/0.305 vs PointSea 22.07/2.55/0.702/0.257，Dense 四项都赢但优势缩小到 CD-L1 8.1% / CD-L2 11.0% / F1 +19%；两者仍远于论文 0.75，不是 SOTA。详见 §14。
+> **2026-12-13 更新（已修复代码，旧数字是修复前 legacy）**：训练 loss、scaled ResNet 预训练初始化、full/small 3/4 通道、dense 投影确定性、val/test 划分、CD-L1/CD-L2/DCD/F1 评测、dense 多次投影平均都已在代码中修正。下面的 27.42/18.74 仍指修复前的 legacy 结果；当前代码需要重训，不能直接和旧 checkpoint 比较。**CPU batch-12 复核已复现 legacy 表格（27.4191/18.735），并测得实际 CD-L2 = 4.1087/1.7176；论文 PointSea ShapeNet-55 是 0.75，raw 5.5x/2.3x，按尺度归一化 16.7x/7.0x——两者都不如论文，dense 不是“好 53%”。** GPU 已于 2026-12-13 恢复；修复后的 fair 30ep 已跑完：held-out 400 上 Dense 20.29/2.27/0.684/0.305 vs PointSea 22.07/2.55/0.702/0.257，Dense 四项都赢但优势缩小到 CD-L1 8.1% / CD-L2 11.0% / F1 +19%；两者仍远于论文 0.75，不是 SOTA。详见 §14。**ShapeNet55 官方 test 的 5M/30ep 结果（§15）：PointSea CD-Avg 2.049、Dense 2.030、论文 0.75；Dense 只有 ~1% 的边缘优势，hard 模式 DCD/F1 还更差——在正确 benchmark 上没有明显赢，更不是 SOTA。**
 审计对象：`README.md` 的对比表、`logs/pointsea_small.log`、`logs/densemap_small.log`、`train_unified.py`、`utils/loss_utils.py`、`models_PointSea/*`。
 
 ## 0. 结论（TL;DR）
@@ -347,6 +347,7 @@ Batch-1 复核（同一 legacy PointSea，3 个样本）CD-L1 20.67、CD-L2 2.20
 - [x] GPU 恢复后用修复后的 loss/初始化重跑 pointsea 与 dense_pointmap 的 30ep 小模型（已完成；见 §14）。
 - [x] 用 `scripts/eval_checkpoint.py --batch_size 12` 复核 legacy 表格（已完成：27.4191/18.7350，实际 CD-L2 4.11/1.72）。
 - [x] fair 30ep 的 held-out 400 test（已完成：Dense 20.29 vs PointSea 22.07，见 §14）。
+- [x] canonical ShapeNet55 官方 test 10,518、5M/30ep（已完成：PointSea CD-Avg 2.049 / Dense 2.030，见 §15）。
 - [ ] 用 `--split test` 在修复后重训的 held-out test 上各报一次；不要用 val 的 best。
 - [ ] full 64M + 400 epoch + ShapeNet-55/PCN；3 seeds。
 - [ ] 投影器消融（depth+mask、continuous depth+mask、dense 无随机扩充、depth+jitter）。
@@ -385,3 +386,37 @@ Dense 在 held-out 上四项都更好：
 - **但优势比 legacy 小很多**：legacy 的 CD-L1 差 31.7%、F1 差 52%；fair 只有 8.1%/19%。修复 loss/预训练初始化后，depth baseline 从 legacy 27.42 提升到 fair 22.07，Dense 从 18.74 变成 20.29（不同 split/口径，不能逐位比），大部分 legacy 差距是 baseline 被削弱造成的。
 - **仍然不是 SOTA**：论文 PointSea ShapeNet-55 是 CD-L2 0.75 / DCD 0.532 / F1 0.485；fair Dense 2.27/0.684/0.305，按尺度 0.328 粗归一化约 6.9，仍约为论文 9 倍；PointSea 约 7.8，约 10 倍。5M/30ep/Completion3D 的结果不能补 SOTA 的洞。
 - **下一步**：seeds 2/3 的 mean±std；full 64M + 400 epoch + ShapeNet-55/PCN；投影器消融；官方 test/server。
+
+---
+
+## 15. ShapeNet55 官方 test：5M/30ep 结果（2026-12-16）
+
+完整报告：[`shapenet55_30ep_results.md`](shapenet55_30ep_results.md)；曲线：`imgs/shapenet55_30ep_val.png`；日志：`logs/shapenet55_train.log`。
+
+### 15.1 协议
+
+- canonical PoinTr `shapenet_pc`（52,470 个 `.npy`），不是 Projected-ShapeNet55/34。
+- 5.05M `small`，30 epoch，batch 12，seed 1；squared CD（`get_loss_PM(..., sqrt=False)`），8192 点输出（step1=4/step2=8）。
+- train.txt 41,952 分层切 37,755 train / 4,197 val；官方 test 10,518 只在最后评一次。
+- 官方 test：8 个固定视角 × easy/median/hard；best epoch 29（两个方法都是，仍在改进）。
+
+### 15.2 结果
+
+| 方法 | CD-S | CD-M | CD-H | CD-Avg | DCD avg | F1 avg |
+|---|---:|---:|---:|---:|---:|---:|
+| PointSea small | 1.455 | 1.839 | 2.852 | 2.049 | 0.682 | 0.222 |
+| Dense PointMap small | 1.424 | 1.816 | 2.849 | 2.030 | 0.683 | 0.224 |
+| 论文 PointSea (64M/400ep) | 0.43 | 0.64 | 1.19 | **0.75** | 0.532 | 0.485 |
+
+### 15.3 解读
+
+- **在正确的 ShapeNet55 benchmark 上，Dense 没有明显赢**：CD-S/M 低 2.1%/1.3%，CD-H 基本持平，CD-Avg 低 0.9%；DCD 持平，F1 +1.0%；**hard 模式的 DCD/F1 反而更差**。单 seed 下这是 ~1% 的差别，不能称为“打败”。
+- **legacy 的 31.7% 和 fair Completion3D 的 8.1% 都没有在 ShapeNet55 上复现**：投影器带来的优势对 benchmark/模型预算很敏感，之前的大差距主要来自被削弱的 baseline。
+- **两者都远差于论文**：论文 CD 0.43/0.64/1.19、DCD 0.532、F1 0.485；5M/30ep 是 2.4–3.4 倍 CD、明显更差 DCD/F1。full 64M/400ep 才可能补 SOTA 的洞，GTX 1070 不现实。
+- best epoch 29/30；30 epoch 还没收敛，所有结论都是小模型/短 schedule 的 probe。
+
+### 15.4 下一步
+
+- 3 个 seed 的 mean±std，确认 ~1% 是否只是噪声；
+- full 64M + 400 epoch + ShapeNet55（需要更大 GPU）；
+- 投影器消融；官方 test 的 accepted protocol。
