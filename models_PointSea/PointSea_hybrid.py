@@ -42,17 +42,23 @@ class _BasicBlock(nn.Module):
 
 
 class MaskedGatedConv(nn.Module):
-    """Gated convolution with an occupancy mask (partial-style gating)."""
+    """Parameter-light gated convolution with an occupancy mask.
+
+    Depthwise-separable 3x3 conv + pointwise conv (instead of two full 3x3
+    convs), so the hybrid stays close to the 5.05M baseline.
+    """
 
     def __init__(self, channels):
         super().__init__()
-        self.conv = nn.Conv2d(channels, channels, 3, 1, 1)
-        self.gate = nn.Conv2d(channels, channels, 3, 1, 1)
+        self.dw = nn.Conv2d(channels, channels, 3, 1, 1, groups=channels)
+        self.pw = nn.Conv2d(channels, channels, 1)
+        self.gate_dw = nn.Conv2d(channels, channels, 3, 1, 1, groups=channels)
+        self.gate_pw = nn.Conv2d(channels, channels, 1)
 
     def forward(self, x, mask):
         xm = x * mask
-        y = self.conv(xm)
-        g = torch.sigmoid(self.gate(xm))
+        y = self.pw(self.dw(xm))
+        g = torch.sigmoid(self.gate_pw(self.gate_dw(xm)))
         return x + y * g
 
 
@@ -75,7 +81,8 @@ class _ScaledFPNResNet(nn.Module):
         self.lat2 = nn.Conv2d(planes[1], head_channels, 1)
         self.lat3 = nn.Conv2d(planes[2], head_channels, 1)
         self.lat4 = nn.Conv2d(planes[3], head_channels, 1)
-        self.smooth = nn.Conv2d(head_channels, head_channels, 3, 1, 1)
+        self.smooth_dw = nn.Conv2d(head_channels, head_channels, 3, 1, 1, groups=head_channels)
+        self.smooth_pw = nn.Conv2d(head_channels, head_channels, 1)
         self.bn_smooth = nn.BatchNorm2d(head_channels)
         self.gated = MaskedGatedConv(head_channels)
         # Present for _load_scaled_resnet (it initializes a head); also used as
@@ -110,7 +117,7 @@ class _ScaledFPNResNet(nn.Module):
         p2 = self.lat2(f2) + F.interpolate(p3, size=f2.shape[-2:], mode='bilinear', align_corners=False)
         # final fused map at the p3/p4 resolution (14x14 for stride 16)
         p2s = F.interpolate(p2, size=p3.shape[-2:], mode='bilinear', align_corners=False)
-        out = self.relu(self.bn_smooth(self.smooth(p3 + p2s)))
+        out = self.relu(self.bn_smooth(self.smooth_pw(self.smooth_dw(p3 + p2s))))
         out = self.gated(out, occ_mask)
         out = self.head(out)
         return out
@@ -154,16 +161,22 @@ def _sincos_2d(h, w, d, device, dtype):
 class PointImageFusion(nn.Module):
     """Per-point queries over 3-view image tokens (local dense fusion)."""
 
-    def __init__(self, in_dim=832, d_model=128, nhead=4, num_views=3):
+    def __init__(self, in_dim=832, d_model=64, nhead=4, num_views=3):
         super().__init__()
         self.d_model = d_model
         self.num_views = num_views
         self.qproj = nn.Conv1d(in_dim, d_model, 1)
+        self.kproj = nn.Conv1d(128, d_model, 1)
         self.coord_mlp = MLP_CONV(3, [64, d_model])
         self.view_emb = nn.Parameter(torch.randn(num_views, d_model) * 0.02)
         self.attn = nn.MultiheadAttention(d_model, nhead, batch_first=True, dropout=0.0)
         self.out_proj = nn.Conv1d(d_model, in_dim, 1)
-        self.gate = nn.Conv1d(in_dim * 2, in_dim, 1)
+        # bottleneck gate instead of a full 2*832 -> 832 conv (which alone was 1.34M)
+        self.gate = nn.Sequential(
+            nn.Conv1d(in_dim * 2, 16, 1),
+            nn.ReLU(inplace=True),
+            nn.Conv1d(16, in_dim, 1),
+        )
 
     def forward(self, local_feat, local_coords, img_tokens, occ_tokens):
         # local_feat [B,C,N], local_coords [B,3,N], img_tokens [B*3,C,L],
@@ -172,7 +185,8 @@ class PointImageFusion(nn.Module):
         c_img, l = img_tokens.shape[1], img_tokens.shape[-1]
         h = w = int(round(math.sqrt(l)))
         q = self.qproj(local_feat).transpose(1, 2) + self.coord_mlp(local_coords).transpose(1, 2)
-        kv = img_tokens.view(b, self.num_views, c_img, l).permute(0, 1, 3, 2)  # B,V,L,C
+        img_tokens = self.kproj(img_tokens)  # B*3, d_model, L
+        kv = img_tokens.view(b, self.num_views, self.d_model, l).permute(0, 1, 3, 2)  # B,V,L,C
         pos = _sincos_2d(h, w, self.d_model, img_tokens.device, img_tokens.dtype)
         kv = kv + self.view_emb[None, :, None, :] + pos[:, None, :, :]
         kv = kv.reshape(b, self.num_views * l, self.d_model)
@@ -270,7 +284,7 @@ class Model(nn.Module):
         super().__init__()
         self.encoder = HybridSVFNet(cfg)
         self.localencoder = local_encoder(cfg)
-        self.fusion = PointImageFusion(in_dim=832, d_model=128, nhead=4)
+        self.fusion = PointImageFusion(in_dim=832, d_model=64, nhead=4)
         self.merge_points = cfg.NETWORK.merge_points
         fg_dim = self.encoder.fg_dim()
         self.refine1 = SDG(fg_dim=fg_dim, ratio=cfg.NETWORK.step1, channel=32, hidden_dim=96)

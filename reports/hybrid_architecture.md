@@ -6,7 +6,7 @@ follow-up that combines the pointmap-oriented ideas discussed in
 
 Model file: `models_PointSea/PointSea_hybrid.py`
 Launch script: `scripts/run_shapenet55_hybrid.sh`
-Training log: `logs/shapenet55_hybrid_train.log`
+Training log: `logs/shapenet55_hybrid_5p3_train.log`
 tmux: `shapenet55_hybrid`
 
 ## Included
@@ -26,16 +26,16 @@ tmux: `shapenet55_hybrid`
      convolution and the attention tokens.
 
 3. **Mask-gated convolution**
-   - `MaskedGatedConv` on the fused FPN map: `x + conv(x*mask) * sigmoid(gate(x*mask))`.
+   - `MaskedGatedConv` on the fused FPN map: depthwise-separable `3x3` + pointwise gated conv, `x + y*g`.
    - This is partial-style gating; it suppresses empty pixels and lets valid
      geometry propagate. It is not the full original PartialConv
      normalization (see "not included").
 
 4. **Dense point-to-image cross-attention**
-   - Local FPS point features (512 points) are projected to 128-d queries;
+   - Local FPS point features (512 points) are projected to 64-d queries;
      a coordinate MLP adds point geometry.
-   - Keys/values are 3 views x 196 FPN tokens (588 tokens), with view
-     embeddings and 2D sinusoidal pixel positions.
+   - Keys/values are 3 views x 196 FPN tokens (588 tokens), projected
+     128 -> 64, with view embeddings and 2D sinusoidal pixel positions.
    - Occupancy is used as `key_padding_mask`, so empty image tokens do not
      receive attention (geometry-aware tokenization/visibility).
    - Cross-attention output is gated and added residually to the 832-d local
@@ -67,12 +67,33 @@ would not by itself attribute the gain to one factor; ablation is needed.
 
 ## Runtime and protocol
 
-- 7.20M parameters (baseline small: 5.05M) -> not parameter-matched.
+- **5.316M parameters** (baseline small: **5.052M**, +5.2%): the first hybrid
+  version was 7.20M and was rejected. The large full 2*832->832 gate (1.34M)
+  was replaced by a 16-channel bottleneck gate, the gated/smooth 3x3 convs
+  became depthwise-separable, and the cross-attention dim was reduced to 64
+  with a 128->64 key projection. This is an approximately parameter-matched
+  comparison, not an exact one.
 - Canonical ShapeNet55, 37,755 train / 4,197 val, official test 10,518.
 - 30 epochs, batch 12, seed 1, same split as PointSea/Dense baselines.
 - Squared CD, 8192 output (step1=4, step2=8), 4-channel dense pointmap input.
-- Smoke: 6.63GB used at batch 12, ~1.1 it/s, ~47 min/epoch; ETA ~24h + test.
-- Targets: Dense (no new modules) CD-Avg 2.030; PointSea 2.049.
+- Smoke (5.32M): batch 12 fits; ~1.0-1.4 it/s. Target ~18-22h + final test.
+- Targets: Dense (no new modules) full-test CD-Avg 2.030; PointSea 2.049.
+
+## Epoch-10 monitoring (automatic)
+
+The trainer now has `--test_at_epoch 10`:
+
+- after epoch 10 it saves `ckpt-epoch10.pth` and evaluates the **current** model
+  on the first 256 official-test shapes with the 8 viewpoint x easy/median/hard
+  protocol (same subset for all models);
+- baselines on this exact subset: **PointSea CD-L2 avg 2.0345**, **Dense
+  CD-L2 avg 1.9433** (see `reports/shapenet55_test_subset_256_baselines.json`);
+- if hybrid CD-L2 avg > 1.25 x PointSea subset avg (2.543), or > 1.25 x Dense
+  subset avg (2.429), training stops early and writes
+  `epoch10_early_check.json` for diagnosis. The full official test is skipped
+  on early stop.
+- The check is a fixed 256-shape subset, not the full 10,518 test; it is an
+  early-warning signal. The epoch-10 val (4,197 shapes) is also in the JSON.
 
 ## Caveats
 

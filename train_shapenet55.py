@@ -78,6 +78,13 @@ def parse_args():
                     help='debug: max training batches per epoch (0 = all)')
     ap.add_argument('--aux_weight', type=float, default=0.1,
                     help='weight for the hybrid model pointmap-reconstruction auxiliary loss')
+    ap.add_argument('--test_at_epoch', type=int, default=0,
+                    help='run a fixed test-subset evaluation after this epoch (0 = disabled)')
+    ap.add_argument('--test_at_limit', type=int, default=256,
+                    help='number of official-test shapes for the mid-training test')
+    ap.add_argument('--early_stop_ratio', type=float, default=1.25,
+                    help='stop if mid-training test CD-L2 is worse than the baseline by this ratio')
+    ap.add_argument('--baseline_subset_json', default='reports/shapenet55_test_subset_256_baselines.json')
     ap.add_argument('--no_pretrained', action='store_true')
     return ap.parse_args()
 
@@ -254,10 +261,12 @@ def main():
     scheduler = GradualWarmupScheduler(optimizer, multiplier=1,
                                        total_epoch=cfg.TRAIN.WARMUP_STEPS,
                                        after_scheduler=steplr)
+    modes = [m.strip() for m in args.modes.split(',') if m.strip()]
     steps = 0
     best_cd_l2 = float('inf')
     best_epoch = 0
     best_path = None
+    early_stopped = False
 
     for epoch in range(1, args.epochs + 1):
         epoch_start = time()
@@ -321,7 +330,50 @@ def main():
                         'epoch': epoch, 'val': val}, best_path)
             logging.info('Saved best %s (CD_L2 %.4f)', best_path, best_cd_l2)
 
+        if args.test_at_epoch and epoch == args.test_at_epoch:
+            epoch_ckpt = os.path.join(ckpt_dir, f'ckpt-epoch{epoch}.pth')
+            torch.save({'model': model.state_dict(), 'optimizer': optimizer.state_dict(),
+                        'epoch': epoch, 'val': val}, epoch_ckpt)
+            logging.info('Mid-training test at epoch %d on %d test shapes, modes=%s',
+                         epoch, args.test_at_limit, modes)
+            rng_cpu = torch.get_rng_state()
+            rng_cuda = torch.cuda.get_rng_state() if torch.cuda.is_available() else None
+            model.eval()
+            test_sub = evaluate_test(cfg, model, test_loader, render, args.method,
+                                     modes, limit=args.test_at_limit)
+            model.train()
+            torch.set_rng_state(rng_cpu)
+            if rng_cuda is not None:
+                torch.cuda.set_rng_state(rng_cuda)
+            avg = {k: float(np.mean([test_sub[m]['overall'][k] for m in modes]))
+                   for k in ['CD_L1', 'CD_L2', 'DCD', 'F1']}
+            base = {}
+            if os.path.exists(args.baseline_subset_json):
+                with open(args.baseline_subset_json) as f:
+                    base = json.load(f)
+            ratios = {}
+            if 'PointSea' in base:
+                ratios['vs_PointSea_CD_L2'] = avg['CD_L2'] / base['PointSea']['CD_L2']
+            if 'Dense' in base:
+                ratios['vs_Dense_CD_L2'] = avg['CD_L2'] / base['Dense']['CD_L2']
+            stop = any(r > args.early_stop_ratio for r in ratios.values())
+            check = {'epoch': epoch, 'val': val, 'test_subset': test_sub,
+                     'avg': avg, 'baseline_subset': base, 'ratios': ratios,
+                     'early_stop_ratio': args.early_stop_ratio, 'early_stop': stop,
+                     'test_at_limit': args.test_at_limit}
+            with open(os.path.join(log_dir, f'epoch{epoch}_early_check.json'), 'w') as f:
+                json.dump(check, f, indent=2)
+            logging.info('MIDTEST epoch %d avg %s ratios %s -> %s', epoch, avg, ratios,
+                         'EARLY STOP' if stop else 'continue')
+            if stop:
+                early_stopped = True
+                logging.info('Early stopping at epoch %d; checkpoint %s', epoch, epoch_ckpt)
+                break
+
     train_writer.close()
+    if early_stopped:
+        logging.info('Training stopped early; mid-training check saved in %s', log_dir)
+        return
     if best_path is None:
         raise RuntimeError('no checkpoint saved')
     logging.info('Best val CD_L2 %.4f at epoch %d', best_cd_l2, best_epoch)
