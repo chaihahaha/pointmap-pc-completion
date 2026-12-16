@@ -40,6 +40,7 @@ from utils.loss_utils import get_loss_PM, calc_cd, calc_dcd
 from models.model_utils import fps_subsample
 from models_PointSea.PointSea_small import Model as SmallModel
 from models_PointSea.PointSea_dilated import Model as DilatedModel
+from models_PointSea.PointSea_hybrid import Model as HybridModel
 from models_PointSea.mv_utils_zs import PCViews_Real
 from models_PointSea.mv_utils_densepointmap import DensePCViews_PointMap
 
@@ -53,7 +54,7 @@ CHOICES = [torch.Tensor([1, 1, 1]), torch.Tensor([1, 1, -1]),
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument('--method', default='pointsea', choices=['pointsea', 'dense_pointmap'])
-    ap.add_argument('--model', default='small', choices=['small', 'dilated'])
+    ap.add_argument('--model', default='small', choices=['small', 'dilated', 'hybrid'])
     ap.add_argument('--dilation', type=int, default=1,
                     help='dilation for --model dilated (2/4 = the prior dil2/dil4 experiments)')
     ap.add_argument('--output_stride', type=int, default=32, choices=[8, 16, 32],
@@ -75,6 +76,8 @@ def parse_args():
     ap.add_argument('--test_limit', type=int, default=0)
     ap.add_argument('--train_limit', type=int, default=0,
                     help='debug: max training batches per epoch (0 = all)')
+    ap.add_argument('--aux_weight', type=float, default=0.1,
+                    help='weight for the hybrid model pointmap-reconstruction auxiliary loss')
     ap.add_argument('--no_pretrained', action='store_true')
     return ap.parse_args()
 
@@ -231,7 +234,9 @@ def main():
                  args.data_root, args.step1, args.step2, args.merge_points,
                  args.local_points, cfg.NETWORK.VIEW_CHANNELS)
 
-    if args.model == 'dilated':
+    if args.model == 'hybrid':
+        model = HybridModel(cfg).cuda()
+    elif args.model == 'dilated':
         model = DilatedModel(cfg).cuda()
     else:
         model = SmallModel(cfg).cuda()
@@ -269,11 +274,15 @@ def main():
             view = make_view(cfg, args.method, render, partial)
             pred = model(partial, view)
             loss, losses = get_loss_PM(pred, partial, gt, sqrt=False)
-            if torch.isnan(loss) or torch.isinf(loss):
+            aux_loss = getattr(model, 'aux_loss', None)
+            total_loss = loss
+            if args.aux_weight and aux_loss is not None:
+                total_loss = loss + args.aux_weight * aux_loss
+            if torch.isnan(total_loss) or torch.isinf(total_loss):
                 logging.warning('NaN/Inf loss at batch %d, skip', batch_idx)
                 continue
             optimizer.zero_grad()
-            loss.backward()
+            total_loss.backward()
             grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0)
             if torch.isnan(grad_norm) or torch.isinf(grad_norm):
                 optimizer.zero_grad()
@@ -281,7 +290,7 @@ def main():
             optimizer.step()
             for i in range(3):
                 total[i] += losses[i].item() * 1e3
-            total[3] += loss.item() * 1e3
+            total[3] += total_loss.item() * 1e3
             pbar.update(1)
             if batch_idx % 50 == 0:
                 pbar.set_postfix(loss='%.3f' % (loss.item() * 1e3),
