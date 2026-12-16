@@ -16,7 +16,7 @@ def _half_cd(x, y):
     return knn.dists[..., 0]
 
 
-def _scaled_resnet(scale, output_planes, dilation=1, in_channels=4, pretrained=True):
+def _scaled_resnet(scale, output_planes, dilation=1, in_channels=4, pretrained=True, output_stride=32):
     """Build a ResNet18-style backbone with channel counts scaled by `scale`,
     and a final 1x1 conv projecting to `output_planes`.
     `dilation` enlarges the receptive field of the deeper stages (layer3/4)
@@ -65,10 +65,17 @@ def _scaled_resnet(scale, output_planes, dilation=1, in_channels=4, pretrained=T
             self.relu = nn.ReLU(inplace=True)
             self.maxpool = nn.MaxPool2d(3, 2, 1)
             self.inplanes = planes[0]
+            # Default ResNet strides after the stem (conv1+maxpool = /4):
+            # layer2 /8, layer3 /16, layer4 /32.  For pointmap/dense geometry,
+            # keep a larger map: output_stride=16 keeps /16 (14x14 for 224),
+            # output_stride=8 keeps /8 (28x28).  Dilation is applied from layer2
+            # onward so it actually operates on a high-resolution feature map.
+            s3 = 2 if output_stride >= 16 else 1
+            s4 = 2 if output_stride >= 32 else 1
             self.layer1 = self._make_layer(planes[0], 2, stride=1, dilation=1)
-            self.layer2 = self._make_layer(planes[1], 2, stride=2, dilation=1)
-            self.layer3 = self._make_layer(planes[2], 2, stride=2, dilation=dilation)
-            self.layer4 = self._make_layer(planes[3], 2, stride=2, dilation=dilation)
+            self.layer2 = self._make_layer(planes[1], 2, stride=2, dilation=dilation)
+            self.layer3 = self._make_layer(planes[2], 2, stride=s3, dilation=dilation)
+            self.layer4 = self._make_layer(planes[3], 2, stride=s4, dilation=dilation)
             self.head = nn.Conv2d(planes[3], output_planes, 1)
             for m in self.modules():
                 if isinstance(m, nn.BatchNorm2d):
@@ -121,10 +128,12 @@ class FeatureExtractor(nn.Module):
 
 
 class ResEncoder(nn.Module):
-    def __init__(self, scale=0.5, out_planes=256, dilation=1, in_channels=4, pretrained=True):
+    def __init__(self, scale=0.5, out_planes=256, dilation=1, in_channels=4, pretrained=True,
+                 output_stride=32):
         super(ResEncoder, self).__init__()
         self.net = _scaled_resnet(scale, out_planes, dilation,
-                                  in_channels=in_channels, pretrained=pretrained)
+                                  in_channels=in_channels, pretrained=pretrained,
+                                  output_stride=output_stride)
         for m in self.modules():
             if isinstance(m, nn.BatchNorm2d):
                 m.track_running_stats = False
@@ -243,7 +252,8 @@ class SVFNet(nn.Module):
             scale=0.25, out_planes=self.fv,
             dilation=getattr(cfg.NETWORK, 'DILATION', 1),
             in_channels=cfg.NETWORK.get('VIEW_CHANNELS', 4),
-            pretrained=cfg.NETWORK.get('PRETRAINED_IMAGE_ENCODER', True))
+            pretrained=cfg.NETWORK.get('PRETRAINED_IMAGE_ENCODER', True),
+            output_stride=cfg.NETWORK.get('OUTPUT_STRIDE', 32))
         self.posmlp = MLP_CONV(3, [64, self.fp])
 
     def fg_dim(self):

@@ -56,6 +56,8 @@ def parse_args():
     ap.add_argument('--model', default='small', choices=['small', 'dilated'])
     ap.add_argument('--dilation', type=int, default=1,
                     help='dilation for --model dilated (2/4 = the prior dil2/dil4 experiments)')
+    ap.add_argument('--output_stride', type=int, default=32, choices=[8, 16, 32],
+                    help='image-encoder output stride; 8 -> 28x28, 16 -> 14x14, 32 -> 7x7 (legacy)')
     ap.add_argument('--data_root', default='/home/ordhktvu3862/SVDFormer_PointSea/datasets/ShapeNet55/shapenet_pc')
     ap.add_argument('--epochs', type=int, default=30)
     ap.add_argument('--batch_size', type=int, default=12)
@@ -175,6 +177,7 @@ def main():
     cfg.NETWORK.local_points = args.local_points
     cfg.NETWORK.view_distance = args.view_distance
     cfg.NETWORK.DILATION = args.dilation
+    cfg.NETWORK.OUTPUT_STRIDE = args.output_stride
     cfg.NETWORK.VIEW_CHANNELS = 4
     cfg.NETWORK.PRETRAINED_IMAGE_ENCODER = not args.no_pretrained
     cfg.TRAIN.BATCH_SIZE = args.batch_size
@@ -233,9 +236,9 @@ def main():
     else:
         model = SmallModel(cfg).cuda()
     render = build_render(cfg, args.method)
-    logging.info('params %.2fM, method=%s, model=%s, dilation=%d',
+    logging.info('params %.2fM, method=%s, model=%s, dilation=%d, output_stride=%d',
                  sum(p.numel() for p in model.parameters()) / 1e6, args.method,
-                 args.model, args.dilation)
+                 args.model, args.dilation, args.output_stride)
 
     optimizer = torch.optim.Adam(filter(lambda p: p.requires_grad, model.parameters()),
                                  lr=cfg.TRAIN.LEARNING_RATE,
@@ -326,6 +329,7 @@ def main():
            'best_epoch': best_epoch, 'best_val_cd_l2': best_cd_l2,
            'test': test_results,
            'config': {'model': args.model, 'dilation': args.dilation,
+                      'output_stride': args.output_stride,
                       'step1': args.step1, 'step2': args.step2,
                       'merge_points': args.merge_points, 'local_points': args.local_points,
                       'batch_size': args.batch_size, 'val_ratio': args.val_ratio,
