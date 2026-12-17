@@ -1,0 +1,11 @@
+{
+  "epoch": 10,
+  "protocol": "batch_bn",
+  "note": "Post-hoc corrected-protocol check of the existing hybrid epoch-10 checkpoint. The earlier epoch10_early_check.json used eval/running BN and triggered the stop; this check uses batch statistics for all BN layers.",
+  "val": {"CD_L1": 18.8727, "CD_L2": 1.2420, "DCD": 0.6218, "F1": 0.2567},
+  "test_subset_avg": {"CD_L1": 22.8972, "CD_L2": 2.0429, "DCD": 0.6694, "F1": 0.2088},
+  "baseline_subset": {"PointSea": {"CD_L2": 2.2228}, "Dense": {"CD_L2": 2.2009}},
+  "ratios": {"vs_PointSea_CD_L2": 0.9190, "vs_Dense_CD_L2": 0.9282},
+  "early_stop_ratio": 1.25,
+  "early_stop": false
+}
