@@ -1,0 +1,22 @@
+{
+  "protocol": "batch_bn",
+  "subset": 256,
+  "modes": ["easy", "median", "hard"],
+  "note": "Baselines evaluated with all BatchNorm layers using batch statistics (same protocol as the updated hybrid trainer). Earlier shapenet55_test_subset_256_baselines.json is the eval/running-stat protocol.",
+  "PointSea": {
+    "CD_L1": 23.6022, "CD_L2": 2.2228, "DCD": 0.6737, "F1": 0.2270,
+    "modes": {
+      "easy": {"CD_L1": 17.3439, "CD_L2": 0.9864, "DCD": 0.5948, "F1": 0.2952},
+      "median": {"CD_L1": 22.7279, "CD_L2": 1.8972, "DCD": 0.6709, "F1": 0.2230},
+      "hard": {"CD_L1": 30.7348, "CD_L2": 3.7847, "DCD": 0.7554, "F1": 0.1628}
+    }
+  },
+  "Dense": {
+    "CD_L1": 23.4334, "CD_L2": 2.2009, "DCD": 0.6708, "F1": 0.2282,
+    "modes": {
+      "easy": {"CD_L1": 17.1817, "CD_L2": 0.9663, "DCD": 0.5903, "F1": 0.2992},
+      "median": {"CD_L1": 22.1813, "CD_L2": 1.8162, "DCD": 0.6637, "F1": 0.2262},
+      "hard": {"CD_L1": 30.9371, "CD_L2": 3.8202, "DCD": 0.7585, "F1": 0.1592}
+    }
+  }
+}

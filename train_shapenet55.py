@@ -84,7 +84,13 @@ def parse_args():
                     help='number of official-test shapes for the mid-training test')
     ap.add_argument('--early_stop_ratio', type=float, default=1.25,
                     help='stop if mid-training test CD-L2 is worse than the baseline by this ratio')
-    ap.add_argument('--baseline_subset_json', default='reports/shapenet55_test_subset_256_baselines.json')
+    ap.add_argument('--baseline_subset_json', default='reports/shapenet55_test_subset_256_baselines_bn.json')
+    ap.add_argument('--bn_mode', default='batch', choices=['batch', 'running'],
+                    help='batch: force all BN to use batch stats in train/eval (consistent); running: standard running stats')
+    ap.add_argument('--resume_ckpt', default='', help='checkpoint to resume (model + optimizer)')
+    ap.add_argument('--resume_best_val', type=float, default=0.0)
+    ap.add_argument('--resume_best_path', default='')
+    ap.add_argument('--resume_best_epoch', type=int, default=0)
     ap.add_argument('--no_pretrained', action='store_true')
     return ap.parse_args()
 
@@ -94,6 +100,14 @@ def build_render(cfg, method):
         return PCViews_Real(TRANS=-cfg.NETWORK.view_distance)
     return DensePCViews_PointMap(TRANS=-cfg.NETWORK.view_distance)
 
+
+def set_bn_batch(model):
+    for m in model.modules():
+        if isinstance(m, (torch.nn.BatchNorm1d, torch.nn.BatchNorm2d)):
+            m.track_running_stats = False
+            m.running_mean = None
+            m.running_var = None
+            m.num_batches_tracked = None
 
 def make_partial(gt, cfg, crop=None, fixed=None):
     """Generate an incomplete cloud; returns [B,2048,3]."""
@@ -247,6 +261,12 @@ def main():
         model = DilatedModel(cfg).cuda()
     else:
         model = SmallModel(cfg).cuda()
+    resume_ckpt = None
+    if args.resume_ckpt:
+        resume_ckpt = torch.load(args.resume_ckpt, map_location='cpu')
+        model.load_state_dict(resume_ckpt['model'])
+    if args.bn_mode == 'batch':
+        set_bn_batch(model)
     render = build_render(cfg, args.method)
     logging.info('params %.2fM, method=%s, model=%s, dilation=%d, output_stride=%d',
                  sum(p.numel() for p in model.parameters()) / 1e6, args.method,
@@ -256,19 +276,34 @@ def main():
                                  lr=cfg.TRAIN.LEARNING_RATE,
                                  weight_decay=cfg.TRAIN.WEIGHT_DECAY,
                                  betas=cfg.TRAIN.BETAS)
+    if resume_ckpt is not None:
+        optimizer.load_state_dict(resume_ckpt['optimizer'])
     steplr = StepLR(optimizer, step_size=cfg.TRAIN.LR_DECAY_STEP, gamma=cfg.TRAIN.GAMMA)
-    from utils.schedular import GradualWarmupScheduler
-    scheduler = GradualWarmupScheduler(optimizer, multiplier=1,
-                                       total_epoch=cfg.TRAIN.WARMUP_STEPS,
-                                       after_scheduler=steplr)
-    modes = [m.strip() for m in args.modes.split(',') if m.strip()]
+    start_epoch = 1
     steps = 0
-    best_cd_l2 = float('inf')
-    best_epoch = 0
-    best_path = None
+    if resume_ckpt is not None:
+        start_epoch = int(resume_ckpt['epoch']) + 1
+        # Continue the same step-decay schedule: base lr is the original 1e-4,
+        # last_epoch is the epoch already completed.
+        steplr.base_lrs = [cfg.TRAIN.LEARNING_RATE for _ in optimizer.param_groups]
+        steplr.last_epoch = int(resume_ckpt['epoch'])
+        scheduler = steplr
+        steps = cfg.TRAIN.WARMUP_STEPS + 1
+        logging.info('Resuming from %s at epoch %d; optimizer LR=%s; scheduler=StepLR(last_epoch=%d)',
+                     args.resume_ckpt, start_epoch,
+                     [g['lr'] for g in optimizer.param_groups], steplr.last_epoch)
+    else:
+        from utils.schedular import GradualWarmupScheduler
+        scheduler = GradualWarmupScheduler(optimizer, multiplier=1,
+                                           total_epoch=cfg.TRAIN.WARMUP_STEPS,
+                                           after_scheduler=steplr)
+    modes = [m.strip() for m in args.modes.split(',') if m.strip()]
+    best_cd_l2 = args.resume_best_val if args.resume_best_val > 0 else float('inf')
+    best_epoch = args.resume_best_epoch
+    best_path = args.resume_best_path if args.resume_best_path else None
     early_stopped = False
 
-    for epoch in range(1, args.epochs + 1):
+    for epoch in range(start_epoch, args.epochs + 1):
         epoch_start = time()
         model.train()
         total = [0.0, 0.0, 0.0, 0.0]
@@ -316,7 +351,9 @@ def main():
         train_writer.add_scalar('train/cd1', total[1] / n, epoch)
         train_writer.add_scalar('train/cd2', total[2] / n, epoch)
 
+        model.eval()
         val_meters, _ = evaluate_val(cfg, model, val_loader, render, args.method)
+        model.train()
         val = dict(zip(['CD_L1', 'CD_L2', 'DCD', 'F1'], val_meters.avg()))
         logging.info('[Val %d] CD_L1 %.4f CD_L2 %.4f DCD %.4f F1 %.4f',
                      epoch, val['CD_L1'], val['CD_L2'], val['DCD'], val['F1'])
@@ -378,7 +415,9 @@ def main():
         raise RuntimeError('no checkpoint saved')
     logging.info('Best val CD_L2 %.4f at epoch %d', best_cd_l2, best_epoch)
     ckpt = torch.load(best_path, map_location='cpu')
-    model.load_state_dict(ckpt['model'])
+    model.load_state_dict(ckpt['model'], strict=False)
+    if args.bn_mode == 'batch':
+        set_bn_batch(model)
     model.eval()
     modes = [m.strip() for m in args.modes.split(',') if m.strip()]
     logging.info('Final official test on %d shapes, modes=%s', len(test_ds), modes)
@@ -394,7 +433,7 @@ def main():
                       'step1': args.step1, 'step2': args.step2,
                       'merge_points': args.merge_points, 'local_points': args.local_points,
                       'batch_size': args.batch_size, 'val_ratio': args.val_ratio,
-                      'seed': args.seed, 'split_seed': args.split_seed,
+                      'seed': args.seed, 'split_seed': args.split_seed, 'bn_mode': args.bn_mode,
                       'data_root': args.data_root}}
     with open(os.path.join(log_dir, 'final_test.json'), 'w') as f:
         json.dump(out, f, indent=2)

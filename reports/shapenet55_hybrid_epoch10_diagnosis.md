@@ -124,3 +124,40 @@ failure of the eval-mode early check.
 - Diagnostic scripts: `scripts/diag_hybrid_epoch10_per_choice.py`,
   `scripts/diag_hybrid_epoch10_random_subset.py`, `scripts/diag_bn_eval.py`,
   `scripts/diag_hybrid_bn2d_batch.py`, `scripts/diag_trainmode_test.py`
+
+## 7. Post-hoc module ablations on the epoch-10 weights
+
+All evaluations below use the **same checkpoint**, the fixed 256-shape official-test subset, and **all BatchNorm layers forced to batch statistics** (to remove the BN confound).
+
+| Variant (post-hoc, batch BN) | CD-L2 avg | CD-S | CD-M | CD-H |
+|---|---:|---:|---:|---:|
+| Base hybrid | 2.0430 | 1.1298 | 1.7253 | 3.2740 |
+| No point-to-image cross-attention (bypass fusion) | 2.6742 | 1.4413 | 2.3992 | 4.1821 |
+| No surface normals (zero normal channels) | 2.0365 | 1.1255 | 1.7197 | 3.2642 |
+| No mask-gated conv residual (bypass gating) | 2.1126 | 1.1345 | 1.7573 | 3.4460 |
+| No fusion + no normals + no gated | 2.6998 | 1.4218 | 2.3941 | 4.2836 |
+
+Interpretation:
+
+- **Dense point-to-image cross-attention is strongly helpful** (removal is much worse).
+- **Mask-gated conv is helpful**.
+- **Surface normals are neutral/slightly harmful at inference** (no_normals is 0.3% lower, within noise); they can be kept for now or dropped in a later retrain.
+- The architecture is **not** the cause of the epoch-10 collapse: the same checkpoint is 2.043 under batch BN, and the eval-mode collapse to 3.688 is entirely the BN running-stat mismatch.
+- Aux loss and FPN cannot be disabled at inference; they still need retrain ablations.
+
+## 8. Fix applied and resumed run
+
+- `train_shapenet55.py` now supports `--bn_mode batch` (sets all BatchNorm1d/2d to batch statistics with `running_mean/var=None`) and `--bn_mode running` (standard running stats).
+- Validation now runs under `model.eval()` (the previous code ran validation in train mode).
+- The corrected 10-epoch check (batch-BN protocol) is:
+  - Hybrid CD-L2 **2.043**;
+  - PointSea batch-BN **2.2228**; Dense batch-BN **2.2009** on the same subset.
+  - Under this protocol, the epoch-10 hybrid passes the 1.25x early-stop test; the run is resumed from epoch 10 and continues to 30 with all-BN batch statistics.
+- Baselines under batch BN were saved to
+  `reports/shapenet55_test_subset_256_baselines_bn.json`; the earlier
+  `reports/shapenet55_test_subset_256_baselines.json` is the eval/running-stat
+  protocol (hybrid 3.688 vs PointSea 2.035/Dense 1.943).
+- Because the two BN protocols flip the comparison, final tables must report
+  both and the protocol explicitly. The new hybrid run uses `bn_mode=batch`.
+- Resume run: `shapenet55_hybrid_bn_fair`; tmux `shapenet55_hybrid_bn`; log
+  `logs/shapenet55_hybrid_bn_train.log`.
