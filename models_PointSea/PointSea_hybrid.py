@@ -161,12 +161,12 @@ def _sincos_2d(h, w, d, device, dtype):
 class PointImageFusion(nn.Module):
     """Per-point queries over 3-view image tokens (local dense fusion)."""
 
-    def __init__(self, in_dim=832, d_model=64, nhead=4, num_views=3):
+    def __init__(self, in_dim=832, d_model=64, nhead=4, num_views=3, img_dim=128):
         super().__init__()
         self.d_model = d_model
         self.num_views = num_views
         self.qproj = nn.Conv1d(in_dim, d_model, 1)
-        self.kproj = nn.Conv1d(128, d_model, 1)
+        self.kproj = nn.Conv1d(img_dim, d_model, 1)
         self.coord_mlp = MLP_CONV(3, [64, d_model])
         self.view_emb = nn.Parameter(torch.randn(num_views, d_model) * 0.02)
         self.attn = nn.MultiheadAttention(d_model, nhead, batch_first=True, dropout=0.0)

@@ -41,6 +41,8 @@ from models.model_utils import fps_subsample
 from models_PointSea.PointSea_small import Model as SmallModel
 from models_PointSea.PointSea_dilated import Model as DilatedModel
 from models_PointSea.PointSea_hybrid import Model as HybridModel
+from models_PointSea.PointSea import Model as FullModel
+from models_PointSea.PointSea_hybrid_full import Model as HybridFullModel
 from models_PointSea.mv_utils_zs import PCViews_Real
 from models_PointSea.mv_utils_densepointmap import DensePCViews_PointMap
 
@@ -54,7 +56,7 @@ CHOICES = [torch.Tensor([1, 1, 1]), torch.Tensor([1, 1, -1]),
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument('--method', default='pointsea', choices=['pointsea', 'dense_pointmap'])
-    ap.add_argument('--model', default='small', choices=['small', 'dilated', 'hybrid'])
+    ap.add_argument('--model', default='small', choices=['small', 'dilated', 'hybrid', 'full', 'hybrid_full'])
     ap.add_argument('--dilation', type=int, default=1,
                     help='dilation for --model dilated (2/4 = the prior dil2/dil4 experiments)')
     ap.add_argument('--output_stride', type=int, default=32, choices=[8, 16, 32],
@@ -76,6 +78,10 @@ def parse_args():
     ap.add_argument('--test_limit', type=int, default=0)
     ap.add_argument('--train_limit', type=int, default=0,
                     help='debug: max training batches per epoch (0 = all)')
+    ap.add_argument('--hybrid_hidden1', type=int, default=768)
+    ap.add_argument('--hybrid_hidden2', type=int, default=512)
+    ap.add_argument('--hybrid_fpn_channels', type=int, default=128)
+    ap.add_argument('--hybrid_fusion_dim', type=int, default=64)
     ap.add_argument('--aux_weight', type=float, default=0.1,
                     help='weight for the hybrid model pointmap-reconstruction auxiliary loss')
     ap.add_argument('--test_at_epoch', type=int, default=0,
@@ -202,6 +208,10 @@ def main():
     cfg.NETWORK.view_distance = args.view_distance
     cfg.NETWORK.DILATION = args.dilation
     cfg.NETWORK.OUTPUT_STRIDE = args.output_stride
+    cfg.NETWORK.HYBRID_HIDDEN1 = args.hybrid_hidden1
+    cfg.NETWORK.HYBRID_HIDDEN2 = args.hybrid_hidden2
+    cfg.NETWORK.HYBRID_FPN_CHANNELS = args.hybrid_fpn_channels
+    cfg.NETWORK.HYBRID_FUSION_DIM = args.hybrid_fusion_dim
     cfg.NETWORK.VIEW_CHANNELS = 4
     cfg.NETWORK.PRETRAINED_IMAGE_ENCODER = not args.no_pretrained
     cfg.TRAIN.BATCH_SIZE = args.batch_size
@@ -255,7 +265,11 @@ def main():
                  args.data_root, args.step1, args.step2, args.merge_points,
                  args.local_points, cfg.NETWORK.VIEW_CHANNELS)
 
-    if args.model == 'hybrid':
+    if args.model == 'hybrid_full':
+        model = HybridFullModel(cfg).cuda()
+    elif args.model == 'full':
+        model = FullModel(cfg).cuda()
+    elif args.model == 'hybrid':
         model = HybridModel(cfg).cuda()
     elif args.model == 'dilated':
         model = DilatedModel(cfg).cuda()

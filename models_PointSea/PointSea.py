@@ -262,16 +262,19 @@ class local_encoder(nn.Module):
         self.gcn_3 = EdgeConv(256, 512, 4)
         self.local_number = cfg.NETWORK.local_points
 
-    def forward(self,input):
+    def forward(self, input, return_idx=False):
         x1 = self.gcn_1(input)
         idx = furthest_point_sample(input.transpose(1, 2).contiguous(), self.local_number)
-        x1 = gather_points(x1,idx)
+        x1 = gather_points(x1, idx)
 
         x2 = self.gcn_2(x1)
 
         x3 = self.gcn_3(x2)
 
-        return torch.cat([x1,x2,x3],1)
+        out = torch.cat([x1, x2, x3], 1)
+        if return_idx:
+            return out, idx
+        return out
 
 class Model(nn.Module):
     def __init__(self, cfg):
