@@ -176,18 +176,17 @@ at epoch 27. Official full test (10,518 shapes, 8 viewpoints x S/M/H):
 | Method | CD-S | CD-M | CD-H | CD-Avg | DCD | F1 |
 |---|---:|---:|---:|---:|---:|---:|
 | **Hybrid 5.32M (batch BN)** | **0.848** | **1.403** | **2.988** | **1.7465** | **0.640** | **0.263** |
-| PointSea 5.05M (batch BN, 256 subset) | 0.986 | 1.897 | 3.785 | 2.2228 | 0.674 | 0.227 |
-| Dense 5.05M (batch BN, 256 subset) | 0.966 | 1.816 | 3.820 | 2.2009 | 0.671 | 0.228 |
+| PointSea 5.05M (batch BN, full) | 1.020 | 2.031 | 4.102 | 2.3842 | 0.679 | 0.232 |
+| Dense 5.05M (batch BN, full) | 1.009 | 1.903 | 3.993 | 2.3016 | 0.673 | 0.238 |
 | Paper PointSea (64M/400ep) | 0.43 | 0.64 | 1.19 | 0.75 | 0.532 | 0.485 |
 
-The hybrid is 21.4% below PointSea and 20.6% below Dense on the batch-BN subset
+The hybrid is 26.7% below PointSea and 24.1% below Dense on the full batch-BN
 baselines, but is still 2.33x the paper's CD-Avg, so it is not SOTA. The old
 eval/running-stat tables (PointSea 2.049, Dense 2.030) use a different BN
 protocol; the first hybrid eval-mode result (3.688) was caused by the BN
 train/eval mismatch, not by the new modules. See
 [`reports/shapenet55_hybrid_bn_30ep_results.md`](reports/shapenet55_hybrid_bn_30ep_results.md)
-for the full protocol, ablations, and caveats. Full batch-BN baseline evaluation
-is running.
+for the full protocol, ablations, and caveats.
 
 ### ShapeNet55 30-epoch small result (canonical, completed)
 

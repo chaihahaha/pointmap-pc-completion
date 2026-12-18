@@ -17,17 +17,20 @@ shown separately below.
 | Method | CD-S | CD-M | CD-H | CD-Avg | DCD avg | F1 avg |
 |---|---:|---:|---:|---:|---:|---:|
 | **Hybrid 5.32M (batch BN)** | **0.848** | **1.403** | **2.988** | **1.7465** | **0.640** | **0.263** |
-| PointSea 5.05M (batch BN, 256 subset, final) | 0.986 | 1.897 | 3.785 | 2.2228 | 0.674 | 0.227 |
-| Dense 5.05M (batch BN, 256 subset, final) | 0.966 | 1.816 | 3.820 | 2.2009 | 0.671 | 0.228 |
-| PointSea 5.05M (old eval/running protocol, full) | 1.455 | 1.839 | 2.852 | 2.0487 | 0.682 | 0.222 |
-| Dense 5.05M (old eval/running protocol, full) | 1.424 | 1.816 | 2.849 | 2.0299 | 0.683 | 0.224 |
+| PointSea 5.05M (batch BN, full 10,518) | 1.020 | 2.031 | 4.102 | **2.3842** | 0.679 | 0.232 |
+| Dense 5.05M (batch BN, full 10,518) | 1.009 | 1.903 | 3.993 | **2.3016** | 0.673 | 0.238 |
+| PointSea 5.05M (old eval/running, full) | 1.455 | 1.839 | 2.852 | 2.0487 | 0.682 | 0.222 |
+| Dense 5.05M (old eval/running, full) | 1.424 | 1.816 | 2.849 | 2.0299 | 0.683 | 0.224 |
 | Paper PointSea (64M/400ep) | 0.43 | 0.64 | 1.19 | 0.75 | 0.532 | 0.485 |
 
-- Hybrid CD-L2 average is **21.4% lower than PointSea batch-BN** and **20.6%
-  lower than Dense batch-BN** (256-shape subset baselines).
+- Hybrid CD-L2 average is **26.7% lower than PointSea batch-BN** and **24.1%
+  lower than Dense batch-BN** (full 10,518-shape baselines).
+- Per-mode reductions vs PointSea batch-BN: easy 16.9%, median 30.9%, hard
+  27.2%; vs Dense: easy 15.9%, median 26.3%, hard 25.2%.
+- DCD 0.640 vs 0.679/0.673; F1 0.263 vs 0.232/0.238.
 - It is also lower than the old full eval/running baselines (2.049/2.030), but
-  that is a different BN protocol; the clean full batch-BN baseline evaluation
-  is running and will replace the subset rows.
+  that is a different BN protocol.
+- Full batch-BN baseline JSON: `reports/shapenet55_full_baselines_bn.json`.
 - Against the paper: still **2.33x** the paper CD-Avg, DCD 0.640 vs 0.532,
   F1 0.263 vs 0.485. No SOTA claim.
 - Hybrid per-mode CDAvg: easy 0.848 (paper 0.43), median 1.403 (0.64), hard
@@ -60,13 +63,14 @@ new-module failure.
   reported explicitly. The old eval-mode hybrid was 3.688 on the 256 subset.
 - 5.32M/30ep is still far from the paper's 64M/400ep; further gains require
   scaling/compute and clean ablations.
-- Baseline full batch-BN numbers are pending; current batch-BN baseline rows
-  are a 256-shape subset.
+- The full batch-BN baseline evaluation is complete (PointSea 2.3842, Dense
+  2.3016); both full batch-BN and old eval/running tables are reported because
+  the protocol flips the numbers.
 
 ## Next
 
-1. Finish the full batch-BN PointSea/Dense evaluation (running in tmux
-   `eval_baselines_bn`, log `logs/eval_shapenet55_baselines_bn.log`).
+1. Full batch-BN PointSea/Dense evaluation is complete (see
+   `reports/shapenet55_full_baselines_bn.json`); no jobs are running.
 2. If normals are to be removed, do a clean retrain ablation (keep the gated
    conv, which helps); do not remove it based only on the post-hoc zeroing test.
 3. Consider seed 2/3 and a clean ablation of aux loss/FPN under the same BN
