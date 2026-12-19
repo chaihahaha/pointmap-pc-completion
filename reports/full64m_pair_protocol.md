@@ -1,7 +1,14 @@
 # Full 64M pair: original PointSea vs hybrid, 30 epochs
 
-Goal: train the **original 64.08M PointSea** and the **64.07M Hybrid** with the
-same ShapeNet55 configuration for 30 epochs.
+**ERRATUM (2026-12-19):** the currently running `full` job uses
+`--method dense_pointmap` and 4-channel dense pointmaps. It is **not** the
+original PointSea. It is a full PointSea architecture + Dense PointMap control.
+Exact original PointSea (pristine `bd7c6e8`, 3-channel depth, 3 views, original
+BN) is queued separately; see `reports/full64m_method_registry.md`.
+
+Goal (as originally intended, and now corrected in the queue): train the
+**original 64.08M PointSea** and the **64.07M Hybrid** with the same ShapeNet55
+configuration for 30 epochs.
 
 ## Parameter alignment
 

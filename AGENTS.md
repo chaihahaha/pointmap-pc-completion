@@ -246,3 +246,23 @@ tmux kill-session -t <session>             # 结束/杀死任务（进入后 Ctr
 
 新增或更新信息时，请写进上述对应的 `.md`，而不是往 `AGENTS.md` 里塞。
 若确需修改 `AGENTS.md`，先与用户确认，尽量合并成一次改动，避免频繁触发重导入。
+
+---
+
+## 5. 方法命名与原版基线忠实度
+
+用户明确要求：**写方法名时要详细写出每一部分的细节；说“对比原版”时，原版代码一行也不能改。**
+
+- 每次启动长训练前，必须把方法拆成以下字段，并写进启动脚本、日志和报告：
+  1. 模型代码文件及来源 commit（例如 `models_PointSea/PointSea_original.py`，commit `bd7c6e8`）；
+  2. 参数量与关键宽度；
+  3. 输入表示：depth / dense pointmap、通道数（3 / 4 / 7）、是否加 ones/mask/normals、渲染视角数、投影器类型；
+  4. 额外模块：FPN、cross-attention、mask-gated conv、aux loss 等；
+  5. 损失、BN/eval 协议、batch size、epoch、lr/schedule、seed、数据划分。
+- 名称必须体现这些差异，禁止只用 `full`、`baseline`、`PointSea` 这类模糊名字。
+- **“原版”或“对比原版”的严格含义**：
+  - 使用原始 commit 的模型代码和原始输入管线，不改变通道数、视角数、投影器、BN 行为；不得把 `--method dense_pointmap` 替代 `--method pointsea`，不得用 depth+ones、normals、额外模块或 `set_bn_batch` 冒充原版。
+  - 若为了同一训练预算必须改任何一行代码或一个 flag，必须逐项列出，并另起名字（例如 `pointsea_depth3_original_bn_running`），不得继续称为“原版”。
+- 启动前核对命令中的 `--model`、`--method`、`--view_channels`、`--bn_mode`、checkpoint 代码版本和参数 count；对不上就不启动。
+- 对比新方法与原版时，必须明确列出两者不同的部分；不得把不同输入/不同 BN 协议的结果表述为“原版被击败”。
+- 2026-12 教训：full 64M baseline 曾用 `--method dense_pointmap` 启动却标成原版 PointSea；小模型 PointSea baseline 也用了 4 通道/自定义 BN，不是 pristine 原版。当前运行不中断，另在队列追加 pristine `bd7c6e8` 的 full PointSea（3 通道 depth、3 视角、原始 BN、无 dense/normals/aux）作为原版基线。

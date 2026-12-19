@@ -43,6 +43,7 @@ from models_PointSea.PointSea_dilated import Model as DilatedModel
 from models_PointSea.PointSea_hybrid import Model as HybridModel
 from models_PointSea.PointSea import Model as FullModel
 from models_PointSea.PointSea_hybrid_full import Model as HybridFullModel
+from models_PointSea.PointSea_original import Model as OriginalFullModel
 from models_PointSea.mv_utils_zs import PCViews_Real
 from models_PointSea.mv_utils_densepointmap import DensePCViews_PointMap
 
@@ -56,7 +57,7 @@ CHOICES = [torch.Tensor([1, 1, 1]), torch.Tensor([1, 1, -1]),
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument('--method', default='pointsea', choices=['pointsea', 'dense_pointmap'])
-    ap.add_argument('--model', default='small', choices=['small', 'dilated', 'hybrid', 'full', 'hybrid_full'])
+    ap.add_argument('--model', default='small', choices=['small', 'dilated', 'hybrid', 'full', 'hybrid_full', 'original_full'])
     ap.add_argument('--dilation', type=int, default=1,
                     help='dilation for --model dilated (2/4 = the prior dil2/dil4 experiments)')
     ap.add_argument('--output_stride', type=int, default=32, choices=[8, 16, 32],
@@ -73,6 +74,8 @@ def parse_args():
     ap.add_argument('--merge_points', type=int, default=256)
     ap.add_argument('--local_points', type=int, default=512)
     ap.add_argument('--view_distance', type=float, default=1.5)
+    ap.add_argument('--view_channels', type=int, default=4,
+                    help='3 = original 3-channel depth maps; 4 = depth+ones (pointsea) or dense pointmap')
     ap.add_argument('--output_dir', default='shapenet55_small_fair')
     ap.add_argument('--modes', default='easy,median,hard')
     ap.add_argument('--test_limit', type=int, default=0)
@@ -212,7 +215,7 @@ def main():
     cfg.NETWORK.HYBRID_HIDDEN2 = args.hybrid_hidden2
     cfg.NETWORK.HYBRID_FPN_CHANNELS = args.hybrid_fpn_channels
     cfg.NETWORK.HYBRID_FUSION_DIM = args.hybrid_fusion_dim
-    cfg.NETWORK.VIEW_CHANNELS = 4
+    cfg.NETWORK.VIEW_CHANNELS = args.view_channels
     cfg.NETWORK.PRETRAINED_IMAGE_ENCODER = not args.no_pretrained
     cfg.TRAIN.BATCH_SIZE = args.batch_size
     cfg.TRAIN.N_EPOCHS = args.epochs
@@ -265,7 +268,9 @@ def main():
                  args.data_root, args.step1, args.step2, args.merge_points,
                  args.local_points, cfg.NETWORK.VIEW_CHANNELS)
 
-    if args.model == 'hybrid_full':
+    if args.model == 'original_full':
+        model = OriginalFullModel(cfg).cuda()
+    elif args.model == 'hybrid_full':
         model = HybridFullModel(cfg).cuda()
     elif args.model == 'full':
         model = FullModel(cfg).cuda()
