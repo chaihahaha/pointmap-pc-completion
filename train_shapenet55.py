@@ -43,7 +43,6 @@ from models_PointSea.PointSea_dilated import Model as DilatedModel
 from models_PointSea.PointSea_hybrid import Model as HybridModel
 from models_PointSea.PointSea import Model as FullModel
 from models_PointSea.PointSea_hybrid_full import Model as HybridFullModel
-from models_PointSea.PointSea_original import Model as OriginalFullModel
 from models_PointSea.mv_utils_zs import PCViews_Real
 from models_PointSea.mv_utils_densepointmap import DensePCViews_PointMap
 
@@ -57,7 +56,7 @@ CHOICES = [torch.Tensor([1, 1, 1]), torch.Tensor([1, 1, -1]),
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument('--method', default='pointsea', choices=['pointsea', 'dense_pointmap'])
-    ap.add_argument('--model', default='small', choices=['small', 'dilated', 'hybrid', 'full', 'hybrid_full', 'original_full'])
+    ap.add_argument('--model', default='small', choices=['small', 'dilated', 'hybrid', 'full', 'hybrid_full'])
     ap.add_argument('--dilation', type=int, default=1,
                     help='dilation for --model dilated (2/4 = the prior dil2/dil4 experiments)')
     ap.add_argument('--output_stride', type=int, default=32, choices=[8, 16, 32],
@@ -268,9 +267,7 @@ def main():
                  args.data_root, args.step1, args.step2, args.merge_points,
                  args.local_points, cfg.NETWORK.VIEW_CHANNELS)
 
-    if args.model == 'original_full':
-        model = OriginalFullModel(cfg).cuda()
-    elif args.model == 'hybrid_full':
+    if args.model == 'hybrid_full':
         model = HybridFullModel(cfg).cuda()
     elif args.model == 'full':
         model = FullModel(cfg).cuda()

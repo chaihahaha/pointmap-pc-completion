@@ -43,3 +43,6 @@ ply_out/
 /datasets/ShapeNet55/ShapeNet55.zip
 /datasets/ShapeNet55/shapenet_pc/
 /shapenet_pc
+
+# Official upstream clone (inspection only)
+/official_repos/

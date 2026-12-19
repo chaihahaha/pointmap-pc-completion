@@ -266,3 +266,22 @@ tmux kill-session -t <session>             # 结束/杀死任务（进入后 Ctr
 - 启动前核对命令中的 `--model`、`--method`、`--view_channels`、`--bn_mode`、checkpoint 代码版本和参数 count；对不上就不启动。
 - 对比新方法与原版时，必须明确列出两者不同的部分；不得把不同输入/不同 BN 协议的结果表述为“原版被击败”。
 - 2026-12 教训：full 64M baseline 曾用 `--method dense_pointmap` 启动却标成原版 PointSea；小模型 PointSea baseline 也用了 4 通道/自定义 BN，不是 pristine 原版。当前运行不中断，另在队列追加 pristine `bd7c6e8` 的 full PointSea（3 通道 depth、3 视角、原始 BN、无 dense/normals/aux）作为原版基线。
+
+### 5.1 2026-12 官方仓库复核（补充）
+
+- 已重新 `git clone https://github.com/czvvd/SVDFormer_PointSea.git` 到
+  `official_repos/czvvd_SVDFormer_PointSea`，默认分支 main，commit
+  `25bd30c`（2025-10-16）。
+- 该官方仓库包含 `models_PointSea/PointSea.py`（PointSea 模型），但
+  `main_55.py` / `core/train_55.py` 导入并训练的是 `models.SVDFormer.Model`；
+  官方 main 分支、所有 tag、历史中都没有 PointSea 的 ShapeNet55 训练脚本。
+  `models_PointSea` 只有 `PointSea.py`、`model_utils.py`、`mv_utils_zs.py`。
+- 本 fork 的初始 commit `bd7c6e8` 自带 `train_unified.py`，但只读取
+  `config_completion3d`（Completion3D），不是 ShapeNet55；因此也不能冒充
+  ShapeNet55 原版 PointSea 训练。
+- 结论：**“原版 64M PointSea + ShapeNet55”在当前可用仓库里没有可原样运行的
+  官方训练脚本。** 不得用我们的 `train_shapenet55.py` 或一次 import 替换后的
+  SVDFormer trainer 冒充“原版”；需要用户提供官方 PointSea trainer，或明确批准
+  采用某个标注清楚的近似适配版本。
+- 已经停止旧的 `full64m_orig_queue` 队列脚本（它仍会调用我们的 trainer）；
+  当前 `full64m_pair` 不停止，继续跑 full dense control 和 hybrid。
