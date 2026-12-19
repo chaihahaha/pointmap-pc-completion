@@ -265,7 +265,7 @@ tmux kill-session -t <session>             # 结束/杀死任务（进入后 Ctr
   - 若为了同一训练预算必须改任何一行代码或一个 flag，必须逐项列出，并另起名字（例如 `pointsea_depth3_original_bn_running`），不得继续称为“原版”。
 - 启动前核对命令中的 `--model`、`--method`、`--view_channels`、`--bn_mode`、checkpoint 代码版本和参数 count；对不上就不启动。
 - 对比新方法与原版时，必须明确列出两者不同的部分；不得把不同输入/不同 BN 协议的结果表述为“原版被击败”。
-- 2026-12 教训：full 64M baseline 曾用 `--method dense_pointmap` 启动却标成原版 PointSea；小模型 PointSea baseline 也用了 4 通道/自定义 BN，不是 pristine 原版。当前运行不中断，另在队列追加 pristine `bd7c6e8` 的 full PointSea（3 通道 depth、3 视角、原始 BN、无 dense/normals/aux）作为原版基线。
+- 2026-12 教训：full 64M baseline 曾用 `--method dense_pointmap` 启动却标成原版 PointSea；小模型 PointSea baseline 也用了 4 通道/自定义 BN，不是 pristine 原版。旧队列曾用我们的 trainer 套 pristine 模型文件，仍不叫原版；已停止。官方 clone 的复核见 5.1：官方仓库没有 PointSea ShapeNet55 训练脚本，因此不再挂任何“原版”队列，等待用户提供官方 trainer 或明确批准近似适配方案。
 
 ### 5.1 2026-12 官方仓库复核（补充）
 
