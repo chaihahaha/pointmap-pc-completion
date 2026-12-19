@@ -58,3 +58,25 @@ Possible paths (requires user decision):
   watcher.
 - Official clone is kept for inspection at
   `official_repos/czvvd_SVDFormer_PointSea` (not part of the training queue).
+
+
+## Follow-up 2026-12-19 (user instruction)
+
+The user rejected the "no trainer" stopping point and instructed: use the fork's
+`bd7c6e8` ShapeNet55 trainer (`main_55.py`/`core/train_55.py`, originally
+SVDFormer), swap only the model to PointSea, do not change network structure, and
+put every modification in the method name.
+
+A clean clone at `original_repos/fork_bd7c6e8_pointsea` is now used. The old
+trainer is run with:
+- model import swapped to `models_PointSea.PointSea.Model`;
+- input view renderer switched from SVDFormer's 1-channel `PCViews` to PointSea's
+  3-channel `PCViews_Real` (and the unsqueeze removed), because PointSea expects
+  3-channel depth;
+- network config 2/4/1024/1024 -> 4/8/256/512; batch 16->8; epochs 300->30;
+- all other old-code behavior kept and documented in
+  `reports/bd7c6e8_pointsea_originaltrainer.md`.
+
+This is not an untouched official PointSea trainer (none exists in the official
+repo), but it is the user's specified old-code path with every change named.
+Queued after current `full64m_pair`.

@@ -46,3 +46,6 @@ ply_out/
 
 # Official upstream clone (inspection only)
 /official_repos/
+
+# Clean old-code clones (queued runs use them)
+/original_repos/

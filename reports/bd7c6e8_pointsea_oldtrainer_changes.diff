@@ -1,0 +1,139 @@
+diff --git a/config_55.py b/config_55.py
+index 6a82409..0c878c9 100644
+--- a/config_55.py
++++ b/config_55.py
+@@ -35,8 +35,8 @@ __C.CONST.mode = 'easy'
+ #
+ 
+ __C.DIR                                          = edict()
+-__C.DIR.OUT_PATH                                 = 'SVDFormer_55'
+-__C.CONST.DEVICE                                 = '0,1'
++__C.DIR.OUT_PATH                                 = '/home/ordhktvu3862/SVDFormer_PointSea/original_repos/fork_bd7c6e8_pointsea/runs'
++__C.CONST.DEVICE                                 = '0'
+ # __C.CONST.WEIGHTS                                = ''
+ 
+ # Memcached
+@@ -51,18 +51,18 @@ __C.MEMCACHED.CLIENT_CONFIG                      = '/mnt/lustre/share/memcached_
+ # Network
+ #
+ __C.NETWORK                                      = edict()
+-__C.NETWORK.step1                    = 2
+-__C.NETWORK.step2                    = 4
+-__C.NETWORK.merge_points = 1024
+-__C.NETWORK.local_points = 1024
++__C.NETWORK.step1                    = 4
++__C.NETWORK.step2                    = 8
++__C.NETWORK.merge_points = 256
++__C.NETWORK.local_points = 512
+ __C.NETWORK.view_distance = 1.5
+ 
+ #
+ # Train
+ #
+ __C.TRAIN                                        = edict()
+-__C.TRAIN.BATCH_SIZE                             = 16
+-__C.TRAIN.N_EPOCHS                               = 300
++__C.TRAIN.BATCH_SIZE                             = 8
++__C.TRAIN.N_EPOCHS                               = 30
+ __C.TRAIN.SAVE_FREQ                              = 5
+ __C.TRAIN.LEARNING_RATE                          = 0.0001
+ __C.TRAIN.LR_MILESTONES                          = [50, 100, 150, 200, 250]
+diff --git a/core/eval_55.py b/core/eval_55.py
+index dc71985..2686594 100644
+--- a/core/eval_55.py
++++ b/core/eval_55.py
+@@ -5,8 +5,8 @@ import utils.helpers
+ from tqdm import tqdm
+ from utils.average_meter import AverageMeter
+ from utils.loss_utils import *
+-from models.model_utils import PCViews
+-from models.SVDFormer import Model
++from models_PointSea.mv_utils_zs import PCViews_Real
++from models_PointSea.PointSea import Model
+ 
+ def test_net(cfg, epoch_idx=-1, test_data_loader=None, test_writer=None, model=None):
+     torch.backends.cudnn.benchmark = True
+@@ -39,7 +39,7 @@ def test_net(cfg, epoch_idx=-1, test_data_loader=None, test_writer=None, model=N
+     test_losses = AverageMeter(['CD', 'DCD', 'F1'])
+     test_metrics = AverageMeter(['CD', 'DCD', 'F1'])
+     category_metrics = dict()
+-    render = PCViews(TRANS=-cfg.NETWORK.view_distance, RESOLUTION=224)
++    render = PCViews_Real(TRANS=-cfg.NETWORK.view_distance)
+ 
+     # Eval settings
+     crop_ratio = {
+@@ -68,7 +68,7 @@ def test_net(cfg, epoch_idx=-1, test_data_loader=None, test_writer=None, model=N
+                 for partial_id, item in enumerate(choice):
+                     partial, _ = utils.helpers.seprate_point_cloud(gt, npoints, num_crop, fixed_points=item)
+                     partial = fps_subsample(partial, 2048)
+-                    partial_depth = torch.unsqueeze(render.get_img(partial), 1)
++                    partial_depth = render.get_img(partial)
+                     pcds_pred = model(partial.contiguous(),partial_depth)
+                     cdl1, cdl2, f1 = calc_cd(pcds_pred[-1], gt, calc_f1=True)
+                     dcd, _, _ = calc_dcd(pcds_pred[-1], gt)
+diff --git a/core/test_55.py b/core/test_55.py
+index 14bebdb..b94e0ee 100644
+--- a/core/test_55.py
++++ b/core/test_55.py
+@@ -5,8 +5,8 @@ import utils.helpers
+ from tqdm import tqdm
+ from utils.average_meter import AverageMeter
+ from utils.loss_utils import *
+-from models.model_utils import PCViews
+-from models.SVDFormer import Model
++from models_PointSea.mv_utils_zs import PCViews_Real
++from models_PointSea.PointSea import Model
+ from models.model_utils import fps_subsample
+ 
+ def test_net(cfg, epoch_idx=-1, test_data_loader=None, test_writer=None, model=None):
+@@ -40,7 +40,7 @@ def test_net(cfg, epoch_idx=-1, test_data_loader=None, test_writer=None, model=N
+     test_metrics = AverageMeter(['CD','DCD','F1'])
+     category_metrics = dict()
+     mclass_metrics = AverageMeter(['CD','DCD','F1'])
+-    render = PCViews(TRANS=-cfg.NETWORK.view_distance, RESOLUTION=224)
++    render = PCViews_Real(TRANS=-cfg.NETWORK.view_distance)
+ 
+     # Eval settings
+     crop_ratio = {
+@@ -71,7 +71,7 @@ def test_net(cfg, epoch_idx=-1, test_data_loader=None, test_writer=None, model=N
+                 for partial_id, item in enumerate(choice):
+                     partial, _ = utils.helpers.seprate_point_cloud(gt, npoints, num_crop, fixed_points = item)
+                     partial = fps_subsample(partial, 2048)
+-                    partial_depth = torch.unsqueeze(render.get_img(partial), 1)
++                    partial_depth = render.get_img(partial)
+                     pcds_pred = model(partial.contiguous(),partial_depth)
+                     cdl1,cdl2,f1 = calc_cd(pcds_pred[-1],gt,calc_f1=True)
+                     dcd,_,_ = calc_dcd(pcds_pred[-1],gt)
+diff --git a/core/train_55.py b/core/train_55.py
+index 220daba..7a95150 100644
+--- a/core/train_55.py
++++ b/core/train_55.py
+@@ -14,8 +14,8 @@ from torch.optim.lr_scheduler import StepLR
+ from utils.schedular import GradualWarmupScheduler
+ from utils.loss_utils import *
+ from utils.helpers import seprate_point_cloud
+-from models.model_utils import PCViews
+-from models.SVDFormer import Model
++from models_PointSea.mv_utils_zs import PCViews_Real
++from models_PointSea.PointSea import Model
+ 
+ 
+ def train_net(cfg):
+@@ -71,7 +71,7 @@ def train_net(cfg):
+     steps = 0
+     BestEpoch = 0
+ 
+-    render = PCViews(TRANS=-cfg.NETWORK.view_distance, RESOLUTION=224)
++    render = PCViews_Real(TRANS=-cfg.NETWORK.view_distance)
+ 
+     if 'WEIGHTS' in cfg.CONST:
+         logging.info('Recovering from %s ...' % (cfg.CONST.WEIGHTS))
+@@ -111,7 +111,7 @@ def train_net(cfg):
+                 if batchsize%2 != 0:
+                     gt = torch.cat([gt,gt],0)
+                 partial, _ = seprate_point_cloud(gt, npoints, [int(npoints * 1/4) , int(npoints * 3/4)], fixed_points = None)
+-                partial_depth = torch.unsqueeze(render.get_img(partial),1)
++                partial_depth = render.get_img(partial)
+                 pcds_pred = model(partial,partial_depth)
+ 
+                 loss_total, losses = get_loss_PM(pcds_pred, partial, gt, sqrt=False)

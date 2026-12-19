@@ -265,7 +265,7 @@ tmux kill-session -t <session>             # 结束/杀死任务（进入后 Ctr
   - 若为了同一训练预算必须改任何一行代码或一个 flag，必须逐项列出，并另起名字（例如 `pointsea_depth3_original_bn_running`），不得继续称为“原版”。
 - 启动前核对命令中的 `--model`、`--method`、`--view_channels`、`--bn_mode`、checkpoint 代码版本和参数 count；对不上就不启动。
 - 对比新方法与原版时，必须明确列出两者不同的部分；不得把不同输入/不同 BN 协议的结果表述为“原版被击败”。
-- 2026-12 教训：full 64M baseline 曾用 `--method dense_pointmap` 启动却标成原版 PointSea；小模型 PointSea baseline 也用了 4 通道/自定义 BN，不是 pristine 原版。旧队列曾用我们的 trainer 套 pristine 模型文件，仍不叫原版；已停止。官方 clone 的复核见 5.1：官方仓库没有 PointSea ShapeNet55 训练脚本，因此不再挂任何“原版”队列，等待用户提供官方 trainer 或明确批准近似适配方案。
+- 2026-12 教训：full 64M baseline 曾用 `--method dense_pointmap` 启动却标成原版 PointSea；小模型 PointSea baseline 也用了 4 通道/自定义 BN，不是 pristine 原版。旧队列曾用我们的 trainer 套 pristine 模型文件，仍不叫原版；已停止。官方 clone 的复核见 5.1：官方仓库没有 PointSea ShapeNet55 训练脚本；用户随后在 2026-12-19 指示走 fork `bd7c6e8` 的 ShapeNet55 训练脚本并换模型，见 5.2。
 
 ### 5.1 2026-12 官方仓库复核（补充）
 
@@ -279,9 +279,31 @@ tmux kill-session -t <session>             # 结束/杀死任务（进入后 Ctr
 - 本 fork 的初始 commit `bd7c6e8` 自带 `train_unified.py`，但只读取
   `config_completion3d`（Completion3D），不是 ShapeNet55；因此也不能冒充
   ShapeNet55 原版 PointSea 训练。
-- 结论：**“原版 64M PointSea + ShapeNet55”在当前可用仓库里没有可原样运行的
-  官方训练脚本。** 不得用我们的 `train_shapenet55.py` 或一次 import 替换后的
-  SVDFormer trainer 冒充“原版”；需要用户提供官方 PointSea trainer，或明确批准
-  采用某个标注清楚的近似适配版本。
-- 已经停止旧的 `full64m_orig_queue` 队列脚本（它仍会调用我们的 trainer）；
-  当前 `full64m_pair` 不停止，继续跑 full dense control 和 hybrid。
+- 结论：官方仓库没有可原样运行的 PointSea ShapeNet55 训练脚本；不能直接
+  克隆官方仓库完成“原版”训练。旧 `full64m_orig_queue` 曾用我们的 trainer，
+  已停止；当前 `full64m_pair` 不停止。用户 2026-12-19 后续指示的旧代码路径见
+  5.2（在 fork 的 `bd7c6e8` ShapeNet55 脚本上换模型，所有修改写入方法名）。
+
+### 5.2 2026-12-19 用户指示后的旧代码基线（取代 5.1 的“无原版队列”）
+
+- 用户指示：在 `bd7c6e8` 上使用其原有 ShapeNet55 训练脚本（本 fork 中是
+  `main_55.py` / `core/train_55.py`，原为 SVDFormer），把模型换成
+  `models_PointSea.PointSea.Model`；不要改任何 PointSea 网络结构代码；
+  **所有改动必须体现在方法名中**，方法名可很长并用引号。
+- 已从本 fork 干净 clone 到 `original_repos/fork_bd7c6e8_pointsea` 并 checkout
+  `bd7c6e8`。`models_PointSea/PointSea.py` 与 `bd7c6e8` 的 hash 完全一致；模型
+  参数 64,061,705（在 step1=4/step2=8/merge=256/local=512 下）。
+- 为运行 PointSea 必须做、且已写入方法名的训练脚本适配：
+  - 模型 import 从 SVDFormer 换成 PointSea；
+  - 视图 renderer 从 SVDFormer 的 1 通道 `PCViews` 换成 PointSea 的 3 通道
+    `PCViews_Real`，并去掉 `unsqueeze(1)`（PointSea 输入要求 3 通道；这不是网络
+    结构改动）；
+  - 网络配置 2/4/1024/1024 → 4/8/256/512；
+  - 运行配置 batch16→8、epoch300→30、device→0、outputdir。
+- 保持旧脚本的其它协议：AdamW/5e-4/1e-4/StepLR2/0.98/warmup300、DataParallel、
+  train.txt 全量（无 held-out）、官方 test 作为每 epoch 验证（easy、8 crop、
+  val batch2）、原版 BN、squared CD、seed1、无 dense/normals/aux/hybrid。
+- 方法名和完整细节见 `reports/bd7c6e8_pointsea_originaltrainer.md`；队列
+  `full64m_bd7c6e8_queue` 在当前 `full64m_pair` 结束后运行（当前不停止）。
+- 明确撤回：此前 5.05M/10ep/30ep 的小模型 PointSea 结果不是 pristine 原版，不能
+  再作为“之前打败过 PointSea”的依据。
