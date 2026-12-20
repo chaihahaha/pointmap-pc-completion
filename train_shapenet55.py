@@ -38,10 +38,7 @@ from utils.average_meter import AverageMeter
 from utils.helpers import seprate_point_cloud
 from utils.loss_utils import get_loss_PM, calc_cd, calc_dcd
 from models.model_utils import fps_subsample
-from models_PointSea.PointSea_small import Model as SmallModel
-from models_PointSea.PointSea_dilated import Model as DilatedModel
 from models_PointSea.PointSea_hybrid import Model as HybridModel
-from models_PointSea.PointSea import Model as FullModel
 from models_PointSea.PointSea_hybrid_full import Model as HybridFullModel
 from models_PointSea.mv_utils_zs import PCViews_Real
 from models_PointSea.mv_utils_densepointmap import DensePCViews_PointMap
@@ -56,7 +53,7 @@ CHOICES = [torch.Tensor([1, 1, 1]), torch.Tensor([1, 1, -1]),
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument('--method', default='pointsea', choices=['pointsea', 'dense_pointmap'])
-    ap.add_argument('--model', default='small', choices=['small', 'dilated', 'hybrid', 'full', 'hybrid_full'])
+    ap.add_argument('--model', default='hybrid', choices=['hybrid', 'hybrid_full'])
     ap.add_argument('--dilation', type=int, default=1,
                     help='dilation for --model dilated (2/4 = the prior dil2/dil4 experiments)')
     ap.add_argument('--output_stride', type=int, default=32, choices=[8, 16, 32],
@@ -75,7 +72,7 @@ def parse_args():
     ap.add_argument('--view_distance', type=float, default=1.5)
     ap.add_argument('--view_channels', type=int, default=4,
                     help='3 = original 3-channel depth maps; 4 = depth+ones (pointsea) or dense pointmap')
-    ap.add_argument('--output_dir', default='shapenet55_small_fair')
+    ap.add_argument('--output_dir', default='shapenet55_hybrid_fair')
     ap.add_argument('--modes', default='easy,median,hard')
     ap.add_argument('--test_limit', type=int, default=0)
     ap.add_argument('--train_limit', type=int, default=0,
@@ -269,14 +266,8 @@ def main():
 
     if args.model == 'hybrid_full':
         model = HybridFullModel(cfg).cuda()
-    elif args.model == 'full':
-        model = FullModel(cfg).cuda()
-    elif args.model == 'hybrid':
-        model = HybridModel(cfg).cuda()
-    elif args.model == 'dilated':
-        model = DilatedModel(cfg).cuda()
     else:
-        model = SmallModel(cfg).cuda()
+        model = HybridModel(cfg).cuda()
     resume_ckpt = None
     if args.resume_ckpt:
         resume_ckpt = torch.load(args.resume_ckpt, map_location='cpu')

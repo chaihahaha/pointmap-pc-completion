@@ -15,11 +15,11 @@ from torchvision.models import resnet18, ResNet18_Weights
 
 from models_PointSea.model_utils import *  # noqa: F401,F403
 from pointnet2_ops.pointnet2_utils import gather_operation as gather_points
-from models_PointSea.PointSea import FeatureExtractor, SDG, SDG_l, local_encoder
+from models_PointSea.HybridDepsFull import FeatureExtractor, SDG, SDG_l, local_encoder
 from models_PointSea.PointSea_hybrid import (
     MaskedGatedConv, PointImageFusion, _BasicBlock,
 )
-from models_PointSea.PointSea_small import _load_scaled_resnet
+from models_PointSea.HybridDepsCommon import _load_scaled_resnet
 
 
 class _ScaledFPNResNetFull(nn.Module):

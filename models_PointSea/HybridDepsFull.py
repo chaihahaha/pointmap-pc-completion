@@ -12,7 +12,6 @@ def _half_cd(x, y):
     knn = knn_points(x, y, K=1, return_sorted=False)
     return knn.dists[..., 0]
 
-
 class FeatureExtractor(nn.Module):
     def __init__(self, out_dim=256):
         """Encoder that encodes information of partial point cloud
@@ -38,55 +37,6 @@ class FeatureExtractor(nn.Module):
         l3_xyz, l3_points = self.sa_module_3(l2_xyz, l2_points)  # (B, 3, 1), (B, out_dim, 1)
 
         return l3_points
-
-class ResEncoder(nn.Module):
-    def __init__(self, in_channels=3, pretrained=True):
-        super(ResEncoder, self).__init__()
-        if pretrained:
-            try:
-                resnet = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)
-            except Exception as exc:  # offline / missing cache
-                print(f'[warning] cannot load pretrained ResNet18 ({exc}); training from scratch')
-                resnet = resnet18(weights=None)
-        else:
-            resnet = resnet18(weights=None)
-
-        if in_channels == 3:
-            self.conv1 = resnet.conv1
-        else:
-            # Adapt the pretrained 3-channel stem to N channels: copy RGB and
-            # initialize extra channels from the RGB mean.
-            self.conv1 = nn.Conv2d(in_channels, 64, kernel_size=7, stride=2,
-                                   padding=3, bias=False)
-            with torch.no_grad():
-                self.conv1.weight[:, :3].copy_(resnet.conv1.weight)
-                if in_channels > 3:
-                    extra = resnet.conv1.weight.mean(dim=1, keepdim=True)
-                    self.conv1.weight[:, 3:].copy_(
-                        extra.expand(64, in_channels - 3, 7, 7))
-        self.bn1 = resnet.bn1
-        self.relu = resnet.relu
-        self.maxpool = resnet.maxpool
-
-        self.layer1 = resnet.layer1
-        self.layer2 = resnet.layer2
-        self.layer3 = resnet.layer3
-        self.layer4 = resnet.layer4
-
-        for m in self.modules():
-            if isinstance(m, nn.BatchNorm2d):
-                m.track_running_stats = False
-
-    def forward(self, input_view):
-        feat0 = self.relu(self.bn1(self.conv1(input_view)))
-        x = self.maxpool(feat0)
-
-        feat1 = self.layer1(x)
-        feat2 = self.layer2(feat1)
-        feat3 = self.layer3(feat2)
-        feat4 = self.layer4(feat3)
-
-        return feat4
 
 class SDG(nn.Module):
     def __init__(self, channel=128,ratio=1,hidden_dim=768):
@@ -209,51 +159,6 @@ class SDG_l(nn.Module):
 
         return fine
 
-class SVFNet(nn.Module):
-    def __init__(self, cfg):
-        super(SVFNet, self).__init__()
-        self.channel = 64
-        self.point_feature_extractor = FeatureExtractor()
-        self.view_distance = cfg.NETWORK.view_distance
-        self.relu = nn.GELU()
-        self.sa = self_attention(self.channel*8,self.channel*8,dropout=0.0)
-        self.viewattn1 = self_attention(256+512, 512)
-        self.viewattn2 = self_attention(256+512, 256)
-
-        self.conv_out = nn.Conv1d(64, 3, kernel_size=1)
-        self.conv_out1 = nn.Conv1d(512+self.channel*4, 64, kernel_size=1)
-        self.ps = nn.ConvTranspose1d(512, self.channel, 128, bias=True)
-        self.ps_refuse = nn.Conv1d(512+self.channel, self.channel*8, kernel_size=1)
-
-        self.img_feature_extractor = ResEncoder(
-            in_channels=cfg.NETWORK.get('VIEW_CHANNELS', 3),
-            pretrained=cfg.NETWORK.get('PRETRAINED_IMAGE_ENCODER', True))
-        self.posmlp = MLP_CONV(3,[64,256])
-
-    def forward(self, points, depth):
-        batch_size,_,N = points.size()
-        f_v = self.img_feature_extractor(depth)
-        f_v = rearrange(f_v,'bv c h w -> bv c (h w)')
-        f_p = self.point_feature_extractor(points)
-
-        # Feature Fusion
-        view_point = torch.tensor([0,0,-self.view_distance,-self.view_distance,0,0,0,self.view_distance,0],dtype=torch.float32).view(-1,3,3).permute(0,2,1).repeat(batch_size, 1, 1).to(depth.device)
-        view_feature_1 = self.posmlp(view_point)
-
-        f_v_ = self.viewattn1(torch.cat([f_v,f_p.repeat(3,1,f_v.size(2))],1))
-        f_v_ = rearrange(f_v_,'(b v) c n -> b c v n', b=batch_size)
-        f_v_ = torch.max(f_v_,dim=3)[0]
-        f_v_ = self.viewattn2(torch.cat([f_v_,f_p.repeat(1,1,f_v_.size(2))],dim=1), view_feature_1.permute(2, 0, 1))
-        f_v_ = F.adaptive_max_pool1d(f_v_, 1)
-        f_g = torch.cat([f_p,f_v_],1)
-
-        x = self.relu(self.ps(f_g))
-        x = self.relu(self.ps_refuse(torch.cat([x,f_g.repeat(1,1,x.size(2))],1)))
-        x2_d = (self.sa(x)).reshape(batch_size,self.channel*4,N//8)
-        coarse = self.conv_out(self.relu(self.conv_out1(torch.cat([x2_d,f_g.repeat(1,1,x2_d.size(2))],1))))
-
-        return f_g, coarse
-
 class local_encoder(nn.Module):
     def __init__(self,cfg):
         super(local_encoder, self).__init__()
@@ -275,42 +180,3 @@ class local_encoder(nn.Module):
         if return_idx:
             return out, idx
         return out
-
-class Model(nn.Module):
-    def __init__(self, cfg):
-        super(Model, self).__init__()
-
-        self.encoder = SVFNet(cfg)
-        self.localencoder = local_encoder(cfg)
-        self.merge_points = cfg.NETWORK.merge_points
-        self.refine1 = SDG(ratio=cfg.NETWORK.step1)
-        self.refine2 = SDG_l(ratio=cfg.NETWORK.step2)
-
-    def forward(self, partial,depth):
-        partial = partial.transpose(1,2).contiguous()
-        feat_g, coarse = self.encoder(partial,depth)
-        local_feat = self.localencoder(partial)
-
-        coarse_merge = torch.cat([partial,coarse],dim=2)
-        coarse_merge = gather_points(coarse_merge, furthest_point_sample(coarse_merge.transpose(1, 2).contiguous(), self.merge_points))
-
-        fine1,F_L_1 = self.refine1(local_feat, coarse_merge, feat_g,partial)
-        fine2= self.refine2(local_feat, fine1, feat_g,partial,F_L_1)
-
-
-        return (coarse.transpose(1, 2).contiguous(),fine1.transpose(1, 2).contiguous(),fine2.transpose(1, 2).contiguous())
-
-if __name__ == '__main__':
-    import os
-    from config_pcn import cfg
-    os.environ['CUDA_VISIBLE_DEVICES'] = '0'
-
-    model = Model(cfg).cuda()
-    model.eval()
-    render = PCViews_Real(TRANS=-cfg.NETWORK.view_distance)
-    input = torch.rand(1, 2048, 3).cuda()
-    depth = render.get_img(input)
-    Preds = model(input,depth)
-    print([result.size() for result in Preds])
-
-

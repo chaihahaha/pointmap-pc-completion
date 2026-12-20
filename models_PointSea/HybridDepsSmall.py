@@ -1,0 +1,137 @@
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torch.nn.parallel
+import torch.utils.data
+from pointnet2_ops.pointnet2_utils import gather_operation as gather_points
+from models_PointSea.model_utils import *
+from pytorch3d.ops import knn_points
+from torchvision.models import resnet18, ResNet18_Weights
+from models_PointSea.mv_utils_zs import euler2mat
+from einops import rearrange
+
+def _half_cd(x, y):
+    knn = knn_points(x, y, K=1, return_sorted=False)
+    return knn.dists[..., 0]
+
+class FeatureExtractor(nn.Module):
+    def __init__(self, out_dim=128):
+        super(FeatureExtractor, self).__init__()
+        self.sa_module_1 = PointNet_SA_Module_KNN(512, 16, 3, [64, 128], group_all=False, if_bn=False, if_idx=True)
+        self.sa_module_2 = PointNet_SA_Module_KNN(128, 16, 128, [128, 256], group_all=False, if_bn=False, if_idx=True)
+        self.sa_module_3 = PointNet_SA_Module_KNN(None, None, 256, [512, out_dim], group_all=True, if_bn=False)
+
+    def forward(self, point_cloud):
+        l0_xyz = point_cloud
+        l0_points = point_cloud
+        l1_xyz, l1_points, idx1 = self.sa_module_1(l0_xyz, l0_points)
+        l2_xyz, l2_points, idx2 = self.sa_module_2(l1_xyz, l1_points)
+        l3_xyz, l3_points = self.sa_module_3(l2_xyz, l2_points)
+        return l3_points
+
+class SDG(nn.Module):
+    def __init__(self, fg_dim=256, ratio=1, channel=64, hidden_dim=192):
+        super(SDG, self).__init__()
+        self.channel = channel
+        self.hidden = hidden_dim
+        self.ratio = ratio
+        self.conv_1 = nn.Conv1d(fg_dim, channel, kernel_size=1)
+        self.conv_x = nn.Conv1d(3, 64, kernel_size=1)
+        self.sa1 = self_attention(channel * 2, hidden_dim, dropout=0.0, nhead=8)
+        self.cross1 = cross_attention(hidden_dim, hidden_dim, dropout=0.0, nhead=8)
+        self.decoder1 = SDG_Decoder(hidden_dim, channel, ratio)
+        self.decoder2 = SDG_Decoder(hidden_dim, channel, ratio)
+        self.relu = nn.GELU()
+        self.conv_out = nn.Conv1d(64, 3, kernel_size=1)
+        self.conv_delta = nn.Conv1d(channel, channel, kernel_size=1)
+        self.conv_ps = nn.Conv1d(hidden_dim, channel * ratio, kernel_size=1)
+        self.conv_x1 = nn.Conv1d(64, channel, kernel_size=1)
+        self.conv_out1 = nn.Conv1d(channel, 64, kernel_size=1)
+        self.mlpp = MLP_CONV(in_channel=832, layer_dims=[hidden_dim])
+        self.sigma_d = 0.2
+        self.embedding = SinusoidalPositionalEmbedding(hidden_dim)
+        self.fusionMlp = MLP_CONV(in_channel=hidden_dim * 2 + channel, layer_dims=[hidden_dim])
+
+    def forward(self, local_feat, coarse, f_g, partial):
+        batch_size, _, N = coarse.size()
+        F = self.conv_x1(self.relu(self.conv_x(coarse)))
+        f_g = self.conv_1(self.relu(f_g))
+        F = torch.cat([F, f_g.repeat(1, 1, F.shape[-1])], dim=1)
+        half_cd = _half_cd(coarse.transpose(1, 2).contiguous(), partial.transpose(1, 2).contiguous()) / self.sigma_d
+        embd = self.embedding(half_cd).reshape(batch_size, self.hidden, -1).permute(2, 0, 1)
+        F_Q = self.sa1(F, embd)
+        F_Q_ = self.decoder1(F_Q, embd)
+        f_g_current = torch.max(F_Q, 2)[0]
+        local_feat = self.mlpp(local_feat)
+        F_H = self.cross1(F_Q, local_feat)
+        F_H_ = self.decoder2(F_H, embd)
+        score = self.fusionMlp(torch.cat([F_Q_ + F_H_, f_g_current.unsqueeze(2).repeat(1, 1, F_Q_.size(2)), f_g.repeat(1, 1, F_Q_.size(2))], 1))
+        score = torch.sigmoid(score)
+        F_L = score * F_Q_ + (1 - score) * F_H_
+        F_L = self.conv_delta(self.conv_ps(F_L).reshape(batch_size, -1, N * self.ratio))
+        O_L = self.conv_out(self.relu(self.conv_out1(F_L)))
+        fine = coarse.repeat(1, 1, self.ratio) + O_L
+        return fine, F_L
+
+class SDG_l(nn.Module):
+    def __init__(self, fg_dim=256, ratio=1, channel=64, hidden_dim=128):
+        super(SDG_l, self).__init__()
+        self.channel = channel
+        self.hidden = hidden_dim
+        self.ratio = ratio
+        self.conv_1 = nn.Conv1d(fg_dim, channel, kernel_size=1)
+        self.conv_x = nn.Conv1d(3, 64, kernel_size=1)
+        self.sa1 = self_attention(channel * 2, hidden_dim, dropout=0.0, nhead=8)
+        self.cross1 = cross_attention(hidden_dim, hidden_dim, dropout=0.0, nhead=8)
+        self.decoder1 = SDG_Decoder(hidden_dim, channel, ratio)
+        self.decoder2 = SDG_Decoder(hidden_dim, channel, ratio)
+        self.relu = nn.GELU()
+        self.conv_out = nn.Conv1d(64, 3, kernel_size=1)
+        self.conv_delta = nn.Conv1d(channel, channel, kernel_size=1)
+        self.conv_ps = nn.Conv1d(hidden_dim, channel * ratio, kernel_size=1)
+        self.conv_x1 = nn.Conv1d(64, channel, kernel_size=1)
+        self.conv_out1 = nn.Conv1d(channel, 64, kernel_size=1)
+        self.mlpp = MLP_CONV(in_channel=832, layer_dims=[hidden_dim])
+        self.sigma_d = 0.2
+        self.embedding = SinusoidalPositionalEmbedding(hidden_dim)
+        self.fusionMlp = MLP_CONV(in_channel=hidden_dim * 2 + channel * 2, layer_dims=[hidden_dim])
+
+    def forward(self, local_feat, coarse, f_g, partial, F_L_Pre):
+        batch_size, _, N = coarse.size()
+        F = self.conv_x1(self.relu(self.conv_x(coarse)))
+        f_g = self.conv_1(self.relu(f_g))
+        F = torch.cat([F, f_g.repeat(1, 1, F.shape[-1])], dim=1)
+        half_cd = _half_cd(coarse.transpose(1, 2).contiguous(), partial.transpose(1, 2).contiguous()) / self.sigma_d
+        embd = self.embedding(half_cd).reshape(batch_size, self.hidden, -1).permute(2, 0, 1)
+        F_Q = self.sa1(F, embd)
+        F_Q_ = self.decoder1(F_Q, embd)
+        f_g_current = torch.max(F_Q, 2)[0]
+        local_feat = self.mlpp(local_feat)
+        F_H = self.cross1(F_Q, local_feat)
+        F_H_ = self.decoder2(F_H, embd)
+        score = self.fusionMlp(torch.cat([F_Q_ + F_H_, F_L_Pre, f_g_current.unsqueeze(2).repeat(1, 1, F_Q_.size(2)), f_g.repeat(1, 1, F_Q_.size(2))], 1))
+        score = torch.sigmoid(score)
+        F_L = score * F_Q_ + (1 - score) * F_H_
+        F_L = self.conv_delta(self.conv_ps(F_L).reshape(batch_size, -1, N * self.ratio))
+        O_L = self.conv_out(self.relu(self.conv_out1(F_L)))
+        fine = coarse.repeat(1, 1, self.ratio) + O_L
+        return fine
+
+class local_encoder(nn.Module):
+    def __init__(self, cfg):
+        super(local_encoder, self).__init__()
+        self.gcn_1 = EdgeConv(3, 64, 16)
+        self.gcn_2 = EdgeConv(64, 256, 8)
+        self.gcn_3 = EdgeConv(256, 512, 4)
+        self.local_number = cfg.NETWORK.local_points
+
+    def forward(self, input, return_idx=False):
+        x1 = self.gcn_1(input)
+        idx = furthest_point_sample(input.transpose(1, 2).contiguous(), self.local_number)
+        x1 = gather_points(x1, idx)
+        x2 = self.gcn_2(x1)
+        x3 = self.gcn_3(x2)
+        out = torch.cat([x1, x2, x3], 1)
+        if return_idx:
+            return out, idx
+        return out

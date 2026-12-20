@@ -1,10 +1,16 @@
-> **方法忠实度警告（2026-12-19）**：本仓库此前所有 5.05M/10-epoch/30-epoch 的
-> “PointSea”结果都使用了本 fork 修改过的训练器、4 通道 depth+ones 和/或
-> batch-BN，**不是 pristine 原版 64M PointSea，不能作为“之前已打败原版
-> PointSea”的依据**。当前 full 64M `dense_pointmap` baseline 也只是 full
-> PointSea 架构 + dense 输入，不是原版。唯一按用户要求使用官方 25bd30c PointSea 模型、所有改动均写入方法名的旧代码基线见
-> `reports/czvvd_25bd30c_pointsea_originaltrainer.md`（队列中）；bd7c6e8 的
-> pytorch3d PointSea 版本已弃用，不得用于复现。
+> **方法忠实度与代码清理（2026-12-20）**：所有 standalone 假 PointSea 模型、训练器、
+> 队列脚本和旧 bd7c6e8 clone 已删除（包括 `models_PointSea/PointSea.py`、
+> `PointSea_small.py`、`PointSea_dilated.py`、`train_unified.py`、`eval_unified.py`
+> 及对应脚本）。因此，本 README 下文提到这些文件/命令的旧实验说明都是历史记录，
+> **当前代码已无法运行那些假 PointSea 基线**。
+>
+> - 唯一真正的原版 PointSea 基线：官方 `czvvd/SVDFormer_PointSea` commit `25bd30c`
+>   的模型 + 官方 Chamfer3D，见 `reports/czvvd_25bd30c_pointsea_originaltrainer.md`；
+> - hybrid 仍可运行；它所需的少量 PointSea 派生组件已隔离在
+>   `models_PointSea/HybridDeps*.py`（不是假 PointSea 基线入口），hybrid 代码
+>   与参数不变；
+> - 历史假 PointSea 的结果、checkpoint、报告若仍存在于磁盘，仅作为审计证据，
+>   不得作为原版 PointSea 参考。
 
 # SVDFormer: Complementing Point Cloud via Self-view Augmentation and Self-structure Dual-generator
 

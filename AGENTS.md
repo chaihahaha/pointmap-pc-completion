@@ -348,3 +348,17 @@ tmux kill-session -t <session>             # 结束/杀死任务（进入后 Ctr
   去掉 unsqueeze；网络配置 2/4/1024/1024→4/8/256/512，batch8/30ep；其余协议
   按官方旧 trainer（AdamW/官方 test 作为每 epoch 验证等）。方法名见
   `reports/czvvd_25bd30c_pointsea_originaltrainer.md`。
+
+### 5.5 2026-12-20 假 PointSea 代码清理
+
+- 用户要求删除所有假 PointSea 相关代码，同时不得影响 hybrid 和官方 25bd30c
+  真 PointSea。已删除 standalone 假模型 `PointSea.py`、`PointSea_small.py`、
+  `PointSea_dilated.py`、`train_unified.py`、`eval_unified.py`、旧脚本、旧
+  bd7c6e8 clone 等（清单见 `reports/fake_pointsea_removed.md`）。
+- Hybrid 仍依赖 PointSea 派生的 FeatureExtractor/SDG/SDG_l/local_encoder/
+  `_load_scaled_resnet`，这些必要组件已隔离到以下文件：
+  `models_PointSea/HybridDepsFull.py`、`HybridDepsSmall.py`、`HybridDepsCommon.py`），
+  不是假 PointSea 基线入口；hybrid 参数/checkpoint 加载未变。
+- `train_shapenet55.py` 只允许 `--model hybrid` / `hybrid_full`。
+- 官方 25bd30c PointSea clone/模型/Chamfer3D 与队列保持不动。
+- 历史假 PointSea 结果/报告可能仍在磁盘，但无代码可运行；不得引用为原版。
