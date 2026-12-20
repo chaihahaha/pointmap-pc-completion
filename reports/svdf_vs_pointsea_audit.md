@@ -37,17 +37,29 @@ They are different models. The ShapeNet55 old trainer imports
 trainer's view path is also 1-channel `PCViews`, not PointSea's 3-channel
 `PCViews_Real`.
 
-## Additional finding (important for the queued old-code baseline)
+## Why SVDFormer is not PointSea (paper-level)
 
-The **bd7c6e8 PointSea model** is not identical to the official 25bd30c PointSea:
+- SVDFormer paper (arXiv:2307.08492) explicitly defines the depth input as
+  `D ∈ R^{N_V × 1 × H × W}` (1 channel) and uses a feature fusion module at the
+  intra-view level.
+- PointSea paper (arXiv:2502.17053) explicitly says it is an improved version of
+  SVDFormer: it adds **inter-view plus intra-view** fusion and a **path selection
+  module** in the local stage. The official README also labels PointSea as the
+  "IJCV 2025, journal extension of SVDFormer".
+- Official `models/SVDFormer.py` has one view attention and 1-channel depth,
+  matching SVDFormer; official `models_PointSea/PointSea.py` has two view
+  attentions (`viewattn1/2`) and 64,061,705 params. They are distinct files and
+  distinct models.
 
-- bd7c6e8 uses `pytorch3d.knn_points` for the SDG half-CD; official uses
-  `metrics.CD.chamfer3D.dist_chamfer_3D.chamfer_3DDist`.
-- bd7c6e8 sets image BN `track_running_stats=False`; official has no such loop.
-- Both have 64,061,705 params at step4/8/merge256/local512.
+## bd7c6e8 was a modified PointSea (now removed from queue)
 
-The queued old-code baseline (not started) follows the user's instruction to use
-bd7c6e8; its quoted method name now explicitly records these bd7c6e8 model
-differences. If the user wants official 25bd30c PointSea instead, the model file
-must be replaced and the method renamed; official PointSea requires the
-Chamfer-3D extension (currently JIT fails on this host for missing Ninja).
+The bd7c6e8 PointSea model differs from official 25bd30c:
+- bd7c6e8 uses `pytorch3d.knn_points` for SDG half-CD; official uses Chamfer3D;
+- bd7c6e8 sets image BN `track_running_stats=False`; official does not.
+
+The old bd7c6e8 queue was stopped and its scripts were removed. The new queued
+baseline uses the clean official 25bd30c clone, official PointSea model
+(sha256 `e4a91350...`), official Chamfer3D (Ninja installed; JIT tested OK), and
+the official SVDFormer ShapeNet55 trainer with only the model import and
+view-path swap plus named config changes. See
+`reports/czvvd_25bd30c_pointsea_originaltrainer.md`.

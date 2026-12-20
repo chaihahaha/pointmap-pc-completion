@@ -39,14 +39,15 @@
 - Remaining: epochs 8–30 (23 epochs × ~4318s ≈ 27.6h) + final easy/median/hard
   test. GPU is active (≈7.4GB, 100%).
 
-### bd7c6e8 old-code "true original" baseline — had not started
+### Official PointSea baseline — had not started
 
-- The old-code queue watcher (`full64m_bd7c6e8_queue`) was waiting for the pair
-  to finish; the hybrid never finished before the reboot, so the old-code
-  baseline **never started**. No weights/progress lost.
-- The watcher tmux died in the reboot. It was requeued behind
-  `full64m_hybrid_resume` at 22:29:52 (`full64m_bd7c6e8_queue`).
-- No old-code preflight/training process is running while hybrid resumes.
+- At reboot the planned baseline was still waiting for the current pair; it
+  **never started**. No weights/progress lost.
+- It was subsequently corrected to use the official 25bd30c PointSea model
+  (bd7c6e8's pytorch3d version is deprecated) and requeued behind
+  `full64m_hybrid_resume` as `full64m_official25bd30_queue`.
+- No official-PointSea preflight/training process is running while hybrid
+  resumes.
 
 ## Bottom line
 
