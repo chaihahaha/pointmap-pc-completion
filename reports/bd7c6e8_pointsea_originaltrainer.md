@@ -1,3 +1,10 @@
+> **DEPRECATED (2026-12-20):** this queued path used the bd7c6e8 fork'
+> PointSea, which is modified relative to official PointSea (pytorch3d half-CD,
+> image-BN track false). It is **not** the official PointSea model and must not
+> be used to reproduce original PointSea. Superseded by
+> `reports/czvvd_25bd30c_pointsea_originaltrainer.md` (official model).
+> The queue scripts were removed.
+
 # `bd7c6e8` old-code PointSea ShapeNet55 baseline
 
 ## Method name (quoted; use this exact string)

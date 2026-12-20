@@ -2,9 +2,9 @@
 > “PointSea”结果都使用了本 fork 修改过的训练器、4 通道 depth+ones 和/或
 > batch-BN，**不是 pristine 原版 64M PointSea，不能作为“之前已打败原版
 > PointSea”的依据**。当前 full 64M `dense_pointmap` baseline 也只是 full
-> PointSea 架构 + dense 输入，不是原版。唯一按用户要求在干净 `bd7c6e8` 上
-> 运行、所有改动均写入方法名的旧代码基线见
-> `reports/bd7c6e8_pointsea_originaltrainer.md`（队列中）。
+> PointSea 架构 + dense 输入，不是原版。唯一按用户要求使用官方 25bd30c PointSea 模型、所有改动均写入方法名的旧代码基线见
+> `reports/czvvd_25bd30c_pointsea_originaltrainer.md`（队列中）；bd7c6e8 的
+> pytorch3d PointSea 版本已弃用，不得用于复现。
 
 # SVDFormer: Complementing Point Cloud via Self-view Augmentation and Self-structure Dual-generator
 

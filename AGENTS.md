@@ -321,3 +321,30 @@ tmux kill-session -t <session>             # 结束/杀死任务（进入后 Ctr
 - 2026-12-20 19:33 异常重启：full dense control 已完成，不续训；hybrid 在
   epoch 8 中断，best epoch7 完好，已从 epoch7 恢复（修复了 batch-BN checkpoint
   加载顺序）；旧代码基线尚未开始，已在 hybrid 恢复结束后排队。
+
+### 5.4 2026-12-20 用户纠正：必须用官方 25bd30c PointSea，不得用 bd7c6e8 的 pytorch3d 版
+
+- 用户明确：bd7c6e8 的 `models_PointSea/PointSea.py` 是用 pytorch3d 改过的
+  **假 PointSea**，不能用于复现原版。必须以官方
+  `https://github.com/czvvd/SVDFormer_PointSea` commit
+  `25bd30c5572442b33160e78023567866c6ed42fc` 的 PointSea 为准。
+- 已建立干净官方 clone `original_repos/czvvd_25bd30_pointsea_oldtrainer`，
+  `models_PointSea/PointSea.py` 未改（sha256 `e4a91350...`），使用官方
+  Chamfer3D（Ninja 已安装；JIT 正常），无 pytorch3d；64,061,705 参数。
+- 官方 SVDFormer 与 PointSea 是两个不同模型：
+  - SVDFormer 论文（arXiv:2307.08492）明确输入
+    `D ∈ R^{N_V × 1 × H × W}`（1 通道 depth），全局仅 intra-view fusion；
+  - PointSea 论文（arXiv:2502.17053）明确说它是在 SVDFormer 上的改进：全局
+    inter-view + intra-view fusion，局部加入 path selection；
+  - 官方 `models/SVDFormer.py` 为 1 通道、单 viewattn、44,299,705 参数，和
+    SVDFormer 论文一致；官方 `models_PointSea/PointSea.py` 为 3 通道、
+    viewattn1/viewattn2、64,061,705 参数；官方 `core/train_55.py` 原本导入
+    SVDFormer，不是 PointSea。因此官方 ShapeNet55 原训练脚本不是“隐藏的
+    PointSea”。
+- 旧的 bd7c6e8 队列已停止并删除队列脚本；新官方 PointSea watcher
+  `full64m_official25bd30_queue` 排在 `full64m_hybrid_resume` 结束后。
+- 官方 PointSea 是同一个 `main_55` trainer 上：模型 import 换为官方
+  PointSea，view 从 SVDFormer 1ch PCViews 换为官方 PointSea 3ch PCViews_Real，
+  去掉 unsqueeze；网络配置 2/4/1024/1024→4/8/256/512，batch8/30ep；其余协议
+  按官方旧 trainer（AdamW/官方 test 作为每 epoch 验证等）。方法名见
+  `reports/czvvd_25bd30c_pointsea_originaltrainer.md`。
