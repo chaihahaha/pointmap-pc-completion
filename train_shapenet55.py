@@ -280,6 +280,10 @@ def main():
     resume_ckpt = None
     if args.resume_ckpt:
         resume_ckpt = torch.load(args.resume_ckpt, map_location='cpu')
+        # Checkpoints trained with --bn_mode batch have no BN running stats;
+        # switch BN off before loading so strict load_state_dict succeeds.
+        if args.bn_mode == 'batch':
+            set_bn_batch(model)
         model.load_state_dict(resume_ckpt['model'])
     if args.bn_mode == 'batch':
         set_bn_batch(model)

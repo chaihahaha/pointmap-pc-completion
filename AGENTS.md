@@ -307,3 +307,17 @@ tmux kill-session -t <session>             # 结束/杀死任务（进入后 Ctr
   `full64m_bd7c6e8_queue` 在当前 `full64m_pair` 结束后运行（当前不停止）。
 - 明确撤回：此前 5.05M/10ep/30ep 的小模型 PointSea 结果不是 pristine 原版，不能
   再作为“之前打败过 PointSea”的依据。
+
+### 5.3 2026-12-20 SVDFormer/PointSea 复核与重启
+
+- 官方/`bd7c6e8`/当前 `models/SVDFormer.py` 的 sha256 完全相同；它不是
+  PointSea（1 通道 depth、单 viewattn、44,299,705 参数）；PointSea 是 3 通道、
+  双 viewattn、64,061,705 参数。SVDFormer 没有被改写成 PointSea。
+- 但 `bd7c6e8` 的 `models_PointSea/PointSea.py` 与官方 25bd30c 的 PointSea 有
+  两处差异（pytorch3d.knn_points 替代 Chamfer3D；image BN track false）。当前
+  排队的 bd7c6e8 旧代码基线用的是 bd7c6e8 版本，不是官方 25bd30c 版本；已在
+  方法名和报告中注明。若要用官方 25bd30c PointSea，需替换模型文件、改方法名，
+  并解决官方 Chamfer3D 的 Ninja/JIT 依赖。
+- 2026-12-20 19:33 异常重启：full dense control 已完成，不续训；hybrid 在
+  epoch 8 中断，best epoch7 完好，已从 epoch7 恢复（修复了 batch-BN checkpoint
+  加载顺序）；旧代码基线尚未开始，已在 hybrid 恢复结束后排队。

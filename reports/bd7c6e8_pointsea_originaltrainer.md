@@ -2,20 +2,30 @@
 
 ## Method name (quoted; use this exact string)
 
-"bd7c6e8_ShapeNet55_main_55_core_train_55_core_eval_55_core_test_55_original_SVDFormer_trainer__model_import_swapped_to_models_PointSea_PointSea_64.061705M__view_renderer_PCViews_1ch_to_PointSea_PCViews_Real_3ch_unsqueeze_removed_in_train_eval_test__network_config_changed_from_step1_2_step2_4_merge1024_local1024_to_step1_4_step2_8_merge256_local512_output8192__run_config_batch16_to_8_epochs300_to_30_device0_outputdir__AdamW_wd5e-4_lr1e-4_StepLR2_gamma0.98_warmup300_DataParallel__train_all_no_heldout__official_ShapeNet55_test_as_val_mode_easy_8crops_valbatch2__original_BN_running__squaredCD_seed1__final_old_test_net_all_3_modes__no_dense_no_normals_no_aux_no_hybrid"
+"bd7c6e8_ShapeNet55_main_55_core_train_55_core_eval_55_core_test_55_original_SVDFormer_trainer__model_import_swapped_to_bd7c6e8_models_PointSea_PointSea_64.061705M_forkmodel_with_pytorch3d_knn_halfCD_and_imageBN_trackfalse_vs_official_25bd30c__view_renderer_PCViews_1ch_to_PointSea_PCViews_Real_3ch_unsqueeze_removed_in_train_eval_test__network_config_changed_from_step1_2_step2_4_merge1024_local1024_to_step1_4_step2_8_merge256_local512_output8192__run_config_batch16_to_8_epochs300_to_30_device0_outputdir__AdamW_wd5e-4_lr1e-4_StepLR2_gamma0.98_warmup300_DataParallel__train_all_no_heldout__official_ShapeNet55_test_as_val_mode_easy_8crops_valbatch2__old_trainer_BN_untouched_imageBN_trackfalse_from_fork_pointsea_and_pointBN_running__squaredCD_seed1__final_old_test_net_all_3_modes__no_dense_no_normals_no_aux_no_hybrid"
 
 ## Codebase
 
 - Clean clone of this fork at **`bd7c6e8`** (initial commit):
   `original_repos/fork_bd7c6e8_pointsea`.
-- The PointSea model file is untouched:
+- The PointSea model file is bd7c6e8's file, untouched by this run:
   `models_PointSea/PointSea.py` sha256
   `0201bfb0e193f6659e1ed75f08f11b1dfe68a57a2da5517e3c0cf0f87abb0dc5`,
   identical to `git show bd7c6e8:models_PointSea/PointSea.py`.
+- **Important audit finding:** bd7c6e8's PointSea is NOT byte-identical to the
+  official repo (`czvvd/SVDFormer_PointSea` commit 25bd30c) PointSea:
+  - bd7c6e8 uses `pytorch3d.knn_points` for the SDG half-CD; official uses
+    `metrics.CD.chamfer3D.dist_chamfer_3D.chamfer_3DDist` (Chamfer-3D).
+  - bd7c6e8 sets image `BatchNorm2d.track_running_stats = False`; official does
+    not have that loop.
+  - Both have 64,061,705 params at step1=4/step2=8/merge=256/local=512.
+  - This run follows the user's bd7c6e8 instruction, so it uses the bd7c6e8
+    model; it is **not** the official 25bd30c PointSea model. The quoted method
+    name records this. Official PointSea would require Chamfer3D JIT (Ninja
+    missing in the current env) and would not be the bd7c6e8 file.
 - Parameter count at the chosen network config: **64,061,705**.
-- No PointSea network code was changed. No 4-channel/ones, no dense pointmap,
-  no normals, no FPN, no cross-attention, no mask gating, no aux loss, no hybrid
-  modules.
+- No 4-channel/ones, no dense pointmap, no normals, no FPN, no cross-attention,
+  no mask gating, no aux loss, no hybrid modules.
 
 ## Exact adaptations (all are in the quoted method name)
 
